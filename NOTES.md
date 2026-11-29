@@ -65,7 +65,7 @@ Storage key: `shiftwise-data-v1`
   - `hourlyRate`, `overtimeAfterHours` (weekly, default 40), `dailyOvertimeAfter` (`""` / `8` / `12`), `overtimeMultiplier` (default 1.5)
   - optional `nightDifferential` ($/hour), `nightStart` (default 22:00), `nightEnd` (default 06:00)
   - `payPeriod` (`weekly` / `biweekly`), `payPeriodStart` (anchor date)
-- A Pro flag is stored separately in `localStorage` key `shiftwise-pro` (`"1"`), set when the app opens with `?upgraded=1`.
+- A Pro flag is stored separately in `localStorage` key `shiftwise-pro` (`"1"`), set only after `/api/verify` confirms a paid Stripe Checkout Session from `?session_id=`. `?upgraded=1` alone does not unlock Pro.
 
 ### How sections 2–4 should read shifts
 
@@ -123,7 +123,7 @@ Sandbox catalog (test mode only):
 - Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
   - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
 
-After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. The app sets the `shiftwise-pro` flag if it sees `?upgraded=1` **or** a `session_id` (Stripe `{CHECKOUT_SESSION_ID}`). TODO: require both query params and verify the Checkout Session with Stripe before unlocking; Payment Link redirects still need `session_id={CHECKOUT_SESSION_ID}` added on the Stripe side. Pro tools also work as a preview without the flag. First-run onboarding (shift length, template, optional rate) is skippable and stored in `shiftwise-onboarded`. Theme is `system` / `light` / `dark` in `shiftwise-theme`, and follows the system by default. Service worker cache name is `shiftwise-v8`.
+After checkout, Stripe should redirect to `https://ascillinois.github.io/shiftwise/?upgraded=1&session_id={CHECKOUT_SESSION_ID}`. The app unlocks Pro only when `https://shiftwise-api.vercel.app/api/verify?session_id=` reports `{ paid: true }` for that session (Stripe `checkout.sessions.retrieve` on the ShiftWise API). `?upgraded=1` alone no longer unlocks. The verify function needs `STRIPE_SECRET_KEY` (test or restricted key with Checkout Session read access) in Vercel env. Pro tools still work as a preview without the flag. First-run onboarding (shift length, template, optional rate) is skippable and stored in `shiftwise-onboarded`. Theme is `system` / `light` / `dark` in `shiftwise-theme`, and follows the system by default. Service worker cache name is `shiftwise-v9`.
 
 ## Settings, templates, and extras
 

@@ -296,18 +296,46 @@ function currentTheme() {
   }
 }
 
-function maybeUnlockProFromUrl() {
+const VERIFY_URL = "https://shiftwise-api.vercel.app/api/verify";
+const SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9]+$/;
+
+function clearUpgradeParams() {
   const params = new URLSearchParams(location.search);
-  const upgraded = params.get("upgraded") === "1";
-  const sessionId = params.get("session_id");
-  // Accept either ?upgraded=1 or ?session_id=... for now. TODO: require both and verify the Checkout Session with Stripe.
-  if (!upgraded && !sessionId) return;
-  markPro();
-  toast("Thanks. Pro is unlocked (Pay, Energy, and Swap).");
+  if (!params.has("upgraded") && !params.has("session_id")) return;
   params.delete("upgraded");
   params.delete("session_id");
   const q = params.toString();
   history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+}
+
+async function maybeUnlockProFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const sessionId = params.get("session_id");
+  if (!sessionId) {
+    if (params.get("upgraded") === "1") {
+      toast("We couldn't confirm that payment, so Pro wasn't unlocked. If you paid, use the return link from checkout or your receipt.");
+      clearUpgradeParams();
+    }
+    return;
+  }
+  if (!SESSION_ID_RE.test(sessionId)) {
+    toast("We couldn't confirm that payment, so Pro wasn't unlocked.");
+    clearUpgradeParams();
+    return;
+  }
+  try {
+    const res = await fetch(VERIFY_URL + "?session_id=" + encodeURIComponent(sessionId));
+    const body = await res.json().catch(() => ({}));
+    if (body && body.paid) {
+      markPro();
+      toast("Thanks. Pro is unlocked (Pay, Energy, and Swap).");
+    } else {
+      toast("We couldn't confirm that payment, so Pro wasn't unlocked. Try again or use the link from your receipt.");
+    }
+  } catch {
+    toast("We couldn't confirm that payment, so Pro wasn't unlocked. Check your connection and try again.");
+  }
+  clearUpgradeParams();
   render();
 }
 
