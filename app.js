@@ -6,6 +6,7 @@ const PAYMENT_LINKS = {
   lifetime: "https://buy.stripe.com/test_5kQbJ14nq7d76ldcyB4ko02", // Lifetime $12 (TEST)
 };
 const STORAGE_KEY = "shiftwise-data-v1";
+const PRO_KEY = "shiftwise-pro";
 const COLORS = ["#e8a54b", "#6b8cff", "#5ecf9a", "#e07070", "#c48b6a", "#c989e5"];
 const PRESETS = {
   "4-4": { cycle: ["on", "on", "on", "on", "off", "off", "off", "off"] },
@@ -82,6 +83,170 @@ function formatRange(shift) {
   return isOvernight(shift) ? `${range} (+1)` : range;
 }
 
+function overlapMinutes(a0, a1, b0, b1) {
+  return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+}
+
+function nightMinutes(shift, nightStart, nightEnd) {
+  if (!shift.start || !shift.end || !nightStart || !nightEnd) return 0;
+  const start = timeToMin(shift.start);
+  let end = timeToMin(shift.end);
+  if (isOvernight(shift) || end <= start) end += 24 * 60;
+  const ns = timeToMin(nightStart);
+  const ne = timeToMin(nightEnd);
+  const dur = ne <= ns ? ne + 24 * 60 - ns : ne - ns;
+  if (dur <= 0) return 0;
+  let total = 0;
+  for (let d = -1; d <= 1; d++) {
+    const wStart = d * 24 * 60 + ns;
+    total += overlapMinutes(start, end, wStart, wStart + dur);
+  }
+  return total;
+}
+
+function defaultAnchorSunday(fromIso) {
+  const d = parseISODate(fromIso || toISODate(new Date()));
+  d.setDate(d.getDate() - d.getDay());
+  return toISODate(d);
+}
+
+function periodLengthDays(payPeriod) {
+  return payPeriod === "biweekly" ? 14 : 7;
+}
+
+function startOfPeriod(anchorIso, dateIso, lengthDays) {
+  const anchor = parseISODate(anchorIso);
+  const date = parseISODate(dateIso);
+  const diff = Math.round((date - anchor) / 86400000);
+  return addDays(anchorIso, Math.floor(diff / lengthDays) * lengthDays);
+}
+
+function normalizePaySettings(raw) {
+  const s = raw || {};
+  const rate = Number(s.hourlyRate);
+  const weekly = Number(s.overtimeAfterHours);
+  const daily = Number(s.dailyOvertimeAfter);
+  const mult = Number(s.overtimeMultiplier);
+  const night = Number(s.nightDifferential);
+  return {
+    hourlyRate: Number.isFinite(rate) && rate >= 0 ? rate : 0,
+    overtimeAfterHours: Number.isFinite(weekly) && weekly > 0 ? weekly : 40,
+    dailyOvertimeAfter: Number.isFinite(daily) && daily > 0 ? daily : 0,
+    overtimeMultiplier: Number.isFinite(mult) && mult > 0 ? mult : 1.5,
+    nightDifferential: Number.isFinite(night) && night > 0 ? night : 0,
+    nightStart: s.nightStart || "22:00",
+    nightEnd: s.nightEnd || "06:00",
+    payPeriod: s.payPeriod === "biweekly" ? "biweekly" : "weekly",
+    payPeriodStart: s.payPeriodStart || defaultAnchorSunday(),
+  };
+}
+
+function computeWeek(shifts, s) {
+  const byDate = new Map();
+  let nightMins = 0;
+  let totalMins = 0;
+  for (const sh of shifts) {
+    const dur = durationMinutes(sh);
+    if (!Number.isFinite(dur) || dur <= 0) continue;
+    totalMins += dur;
+    nightMins += nightMinutes(sh, s.nightStart, s.nightEnd);
+    byDate.set(sh.date, (byDate.get(sh.date) || 0) + dur);
+  }
+  let dailyOt = 0;
+  if (s.dailyOvertimeAfter > 0) {
+    const thresh = s.dailyOvertimeAfter * 60;
+    for (const mins of byDate.values()) dailyOt += Math.max(0, mins - thresh);
+  }
+  const weeklyOt = Math.max(0, totalMins - dailyOt - s.overtimeAfterHours * 60);
+  return { regularMins: totalMins - dailyOt - weeklyOt, otMins: dailyOt + weeklyOt, nightMins, totalMins };
+}
+
+function computePayPeriod(shifts, settings, periodStartIso) {
+  const s = normalizePaySettings(settings);
+  const length = periodLengthDays(s.payPeriod);
+  const periodEndExclusive = addDays(periodStartIso, length);
+  const inPeriod = (shifts || []).filter((sh) => sh.date >= periodStartIso && sh.date < periodEndExclusive);
+  let regularMins = 0, otMins = 0, nightMins = 0, totalMins = 0;
+  const weekCount = length / 7;
+  for (let w = 0; w < weekCount; w++) {
+    const weekStart = addDays(periodStartIso, w * 7);
+    const weekEnd = addDays(weekStart, 7);
+    const week = computeWeek(
+      inPeriod.filter((sh) => sh.date >= weekStart && sh.date < weekEnd),
+      s
+    );
+    regularMins += week.regularMins;
+    otMins += week.otMins;
+    nightMins += week.nightMins;
+    totalMins += week.totalMins;
+  }
+  const rate = s.hourlyRate;
+  const gross = (regularMins / 60) * rate + (otMins / 60) * rate * s.overtimeMultiplier + (nightMins / 60) * s.nightDifferential;
+  return {
+    periodStart: periodStartIso,
+    periodEnd: addDays(periodStartIso, length - 1),
+    periodEndExclusive,
+    regularMins,
+    otMins,
+    nightMins,
+    totalMins,
+    gross,
+    shiftCount: inPeriod.length,
+    rate,
+    multiplier: s.overtimeMultiplier,
+    nightDifferential: s.nightDifferential,
+  };
+}
+
+function listPayPeriodStarts(shifts, settings, throughIso) {
+  const s = normalizePaySettings(settings);
+  const length = periodLengthDays(s.payPeriod);
+  const dates = (shifts || []).map((sh) => sh.date).filter(Boolean).sort();
+  const current = startOfPeriod(s.payPeriodStart, throughIso, length);
+  if (!dates.length) return [current];
+  let first = startOfPeriod(s.payPeriodStart, dates[0], length);
+  const lastDate = dates[dates.length - 1] > throughIso ? dates[dates.length - 1] : throughIso;
+  const last = startOfPeriod(s.payPeriodStart, lastDate, length);
+  if (first > current) first = current;
+  const out = [];
+  let cur = first;
+  for (let i = 0; i < 260; i++) {
+    out.push(cur);
+    if (cur >= last && cur >= current) break;
+    cur = addDays(cur, length);
+  }
+  return out;
+}
+
+function formatMoney(n) {
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+}
+
+function formatPeriodRange(startIso, endIso) {
+  const a = parseISODate(startIso);
+  const b = parseISODate(endIso);
+  const opts = { month: "short", day: "numeric" };
+  const left = a.toLocaleDateString(undefined, a.getFullYear() === b.getFullYear() ? opts : { ...opts, year: "numeric" });
+  const right = b.toLocaleDateString(undefined, { ...opts, year: "numeric" });
+  return `${left} – ${right}`;
+}
+
+function isPro() {
+  try {
+    return localStorage.getItem(PRO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markPro() {
+  try {
+    localStorage.setItem(PRO_KEY, "1");
+  } catch {}
+}
+
+
 function defaultData() {
   return { version: 1, settings: {}, shifts: [] };
 }
@@ -119,7 +284,8 @@ function indexShifts(shifts) {
 }
 
 /* ---------- state & render ---------- */
-let data = load();
+const isBrowser = typeof document !== "undefined";
+let data = isBrowser ? load() : defaultData();
 let viewYear, viewMonth; // month is 0-based
 const todayIso = toISODate(new Date());
 {
@@ -131,6 +297,7 @@ const todayIso = toISODate(new Date());
 function render() {
   renderCalendar();
   renderUpcoming();
+  if (isBrowser) renderPay();
 }
 
 function monthCells(year, month) {
@@ -570,6 +737,129 @@ function importBackup(file) {
   reader.readAsText(file);
 }
 
+/* ---------- pay tracker ---------- */
+let payPeriodCursor = null;
+let payFormReady = false;
+
+function rawPayFormDefaults() {
+  const s = data.settings || {};
+  return {
+    hourlyRate: s.hourlyRate != null && s.hourlyRate !== "" ? String(s.hourlyRate) : "",
+    overtimeAfterHours: s.overtimeAfterHours != null && s.overtimeAfterHours !== "" ? String(s.overtimeAfterHours) : "40",
+    dailyOvertimeAfter: s.dailyOvertimeAfter != null && s.dailyOvertimeAfter !== "" ? String(s.dailyOvertimeAfter) : "",
+    overtimeMultiplier: s.overtimeMultiplier != null && s.overtimeMultiplier !== "" ? String(s.overtimeMultiplier) : "1.5",
+    nightDifferential: s.nightDifferential != null && s.nightDifferential !== "" ? String(s.nightDifferential) : "",
+    nightStart: s.nightStart || "22:00",
+    nightEnd: s.nightEnd || "06:00",
+    payPeriod: s.payPeriod === "biweekly" ? "biweekly" : "weekly",
+    payPeriodStart: s.payPeriodStart || defaultAnchorSunday(todayIso),
+  };
+}
+
+function fillPayForm() {
+  const form = $("#pay-form");
+  if (!form) return;
+  const s = rawPayFormDefaults();
+  for (const [key, value] of Object.entries(s)) {
+    if (form[key]) form[key].value = value;
+  }
+  payFormReady = true;
+}
+
+function savePaySettingsFromForm() {
+  const form = $("#pay-form");
+  if (!form || !payFormReady) return;
+  data.settings = data.settings || {};
+  const rate = form.hourlyRate.value;
+  const night = form.nightDifferential.value;
+  data.settings.hourlyRate = rate === "" ? "" : Number(rate);
+  data.settings.overtimeAfterHours = Number(form.overtimeAfterHours.value) || 40;
+  data.settings.dailyOvertimeAfter = form.dailyOvertimeAfter.value;
+  data.settings.overtimeMultiplier = Number(form.overtimeMultiplier.value) || 1.5;
+  data.settings.nightDifferential = night === "" ? "" : Number(night);
+  data.settings.nightStart = form.nightStart.value || "22:00";
+  data.settings.nightEnd = form.nightEnd.value || "06:00";
+  const prevPeriod = data.settings.payPeriod;
+  const prevStart = data.settings.payPeriodStart;
+  data.settings.payPeriod = form.payPeriod.value === "biweekly" ? "biweekly" : "weekly";
+  data.settings.payPeriodStart = form.payPeriodStart.value || defaultAnchorSunday(todayIso);
+  if (data.settings.payPeriod !== prevPeriod || data.settings.payPeriodStart !== prevStart) {
+    payPeriodCursor = startOfPeriod(data.settings.payPeriodStart, todayIso, periodLengthDays(data.settings.payPeriod));
+  }
+  save(data);
+  renderPay();
+}
+
+function stepPayPeriod(dir) {
+  const s = normalizePaySettings(data.settings);
+  const length = periodLengthDays(s.payPeriod);
+  const cursor = payPeriodCursor || startOfPeriod(s.payPeriodStart, todayIso, length);
+  payPeriodCursor = addDays(cursor, dir * length);
+  renderPay();
+}
+
+function renderPay() {
+  const form = $("#pay-form");
+  if (!form) return;
+  if (!payFormReady) fillPayForm();
+  const banner = $("#pay-preview-banner");
+  if (banner) banner.hidden = isPro();
+  const s = normalizePaySettings(data.settings);
+  const length = periodLengthDays(s.payPeriod);
+  const currentStart = startOfPeriod(s.payPeriodStart, todayIso, length);
+  if (!payPeriodCursor) payPeriodCursor = currentStart;
+  const summary = computePayPeriod(data.shifts, data.settings, payPeriodCursor);
+  $("#pay-period-label").textContent = formatPeriodRange(summary.periodStart, summary.periodEnd);
+  const meta = $("#pay-period-meta");
+  if (payPeriodCursor === currentStart) meta.textContent = "Current period";
+  else if (payPeriodCursor < currentStart) meta.textContent = "Past period";
+  else meta.textContent = "Upcoming period";
+  const hasRate = Number(data.settings && data.settings.hourlyRate) > 0;
+  $("#pay-gross").textContent = hasRate ? formatMoney(summary.gross) : "—";
+  $("#pay-reg").textContent = formatDuration(summary.regularMins);
+  $("#pay-ot").textContent = formatDuration(summary.otMins);
+  $("#pay-night").textContent = formatDuration(summary.nightMins);
+  const parts = [];
+  if (!summary.shiftCount) parts.push("No shifts in this period.");
+  else if (!hasRate) parts.push("Set an hourly rate to estimate gross pay.");
+  else {
+    if (summary.regularMins) parts.push(`${formatDuration(summary.regularMins)} × ${formatMoney(summary.rate)}`);
+    if (summary.otMins) parts.push(`${formatDuration(summary.otMins)} OT × ${formatMoney(summary.rate * summary.multiplier)}`);
+    if (summary.nightMins && summary.nightDifferential) {
+      parts.push(`${formatDuration(summary.nightMins)} night × ${formatMoney(summary.nightDifferential)}`);
+    }
+  }
+  $("#pay-breakdown").textContent = parts.join(" + ");
+  const history = $("#pay-history");
+  const starts = listPayPeriodStarts(data.shifts, data.settings, todayIso).filter((start) => start < currentStart);
+  history.replaceChildren();
+  if (!starts.length) {
+    const empty = document.createElement("p");
+    empty.className = "pay-empty";
+    empty.textContent = "Past periods will show up here once you have earlier shifts.";
+    history.append(empty);
+    return;
+  }
+  for (const start of starts.reverse()) {
+    const row = computePayPeriod(data.shifts, data.settings, start);
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.period = start;
+    if (start === payPeriodCursor) btn.classList.add("is-on");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = formatPeriodRange(row.periodStart, row.periodEnd);
+    const amt = document.createElement("span");
+    amt.className = "amt";
+    const hours = formatDuration(row.totalMins);
+    amt.textContent = hasRate && row.totalMins ? `${hours} · ${formatMoney(row.gross)}` : hours;
+    btn.append(when, amt);
+    li.append(btn);
+    history.append(li);
+  }
+}
+
 /* ---------- nav, menu, toast, sw ---------- */
 function showView(name) {
   const allowed = ["calendar", "energy", "pay", "swap", "pricing"];
@@ -585,6 +875,7 @@ function showView(name) {
   });
   const hash = "#" + name;
   if (location.hash !== hash) history.replaceState(null, "", hash);
+  if (name === "pay") renderPay();
 }
 
 function openPricing() {
@@ -704,6 +995,21 @@ function init() {
     if (file) importBackup(file);
   });
 
+  $("#pay-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    savePaySettingsFromForm();
+    toast("Pay settings saved");
+  });
+  $("#pay-form").addEventListener("change", savePaySettingsFromForm);
+  $("#pay-prev").addEventListener("click", () => stepPayPeriod(-1));
+  $("#pay-next").addEventListener("click", () => stepPayPeriod(1));
+  $("#pay-history").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-period]");
+    if (!btn) return;
+    payPeriodCursor = btn.dataset.period;
+    renderPay();
+  });
+
   $("#rotation-preset").addEventListener("change", syncRotationFields);
   $("#on-type").addEventListener("change", applyOnTypeDefaults);
   $("#rotation-form").addEventListener("input", updateRotationSummary);
@@ -713,7 +1019,13 @@ function init() {
   render();
 
   if (new URLSearchParams(location.search).get("upgraded") === "1") {
-    toast("Thanks. Pro features are still being built, so nothing new is unlocked yet.");
+    markPro();
+    toast("Thanks. The Pay tracker is unlocked.");
+    const params = new URLSearchParams(location.search);
+    params.delete("upgraded");
+    const q = params.toString();
+    history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    renderPay();
   }
 
   if ("serviceWorker" in navigator) {
@@ -723,4 +1035,22 @@ function init() {
   }
 }
 
-init();
+if (isBrowser) init();
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    timeToMin,
+    isOvernight,
+    durationMinutes,
+    nightMinutes,
+    startOfPeriod,
+    periodLengthDays,
+    normalizePaySettings,
+    computePayPeriod,
+    listPayPeriodStarts,
+    addDays,
+    toISODate,
+    parseISODate,
+    defaultAnchorSunday,
+  };
+}

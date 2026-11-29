@@ -64,11 +64,88 @@
       </section>
 
       <section id="view-pay" class="view" hidden>
-        <div class="coming-soon">
-          <span class="badge-pro">Pro</span>
-          <h2>Hours &amp; pay</h2>
-          <p>Hours, overtime, and pay tracking from your calendar. Coming soon in Pro.</p>
-          <button type="button" class="primary" data-open-pricing>See plans</button>
+        <div class="pay-tracker">
+          <div id="pay-preview-banner" class="pay-preview-banner" hidden>
+            <span class="badge-pro">Pro</span>
+            <p>Pro preview. You can use the tracker now; payments are not live yet.</p>
+            <button type="button" class="ghost" data-open-pricing>See plans</button>
+          </div>
+          <header class="pay-head">
+            <span class="badge-pro">Pro</span>
+            <h2>Hours &amp; pay</h2>
+          </header>
+          <div class="period-nav">
+            <button type="button" class="icon-btn" id="pay-prev" aria-label="Previous pay period">‹</button>
+            <div class="period-nav-label">
+              <p id="pay-period-label"></p>
+              <p id="pay-period-meta" class="hint"></p>
+            </div>
+            <button type="button" class="icon-btn" id="pay-next" aria-label="Next pay period">›</button>
+          </div>
+          <div class="pay-summary">
+            <p class="field-label">Estimated gross</p>
+            <p id="pay-gross" class="pay-gross">—</p>
+            <dl class="pay-stats">
+              <div><dt>Regular</dt><dd id="pay-reg">0h</dd></div>
+              <div><dt>Overtime</dt><dd id="pay-ot">0h</dd></div>
+              <div><dt>Night</dt><dd id="pay-night">0h</dd></div>
+            </dl>
+            <p class="hint" id="pay-breakdown"></p>
+          </div>
+          <details class="pay-settings" id="pay-settings">
+            <summary>Pay settings</summary>
+            <form id="pay-form">
+              <label>Hourly rate ($)
+                <input type="number" name="hourlyRate" min="0" step="0.01" inputmode="decimal" placeholder="25.00">
+              </label>
+              <div class="row">
+                <label>Pay period
+                  <select name="payPeriod">
+                    <option value="weekly">Weekly</option>
+                    <option value="biweekly">Biweekly</option>
+                  </select>
+                </label>
+                <label>Period starts
+                  <input type="date" name="payPeriodStart" required>
+                </label>
+              </div>
+              <div class="row">
+                <label>Weekly overtime after (hours)
+                  <input type="number" name="overtimeAfterHours" min="1" step="1" value="40">
+                </label>
+                <label>Daily overtime
+                  <select name="dailyOvertimeAfter">
+                    <option value="">Off</option>
+                    <option value="8">After 8 hours</option>
+                    <option value="12">After 12 hours</option>
+                  </select>
+                </label>
+              </div>
+              <label>Overtime multiplier
+                <input type="number" name="overtimeMultiplier" min="1" step="0.1" value="1.5">
+              </label>
+              <label>Night differential ($/hour, optional)
+                <input type="number" name="nightDifferential" min="0" step="0.01" inputmode="decimal" placeholder="0">
+              </label>
+              <div class="row">
+                <label>Night starts
+                  <input type="time" name="nightStart" value="22:00">
+                </label>
+                <label>Night ends
+                  <input type="time" name="nightEnd" value="06:00">
+                </label>
+              </div>
+              <p class="hint">Gross is an estimate from your calendar shifts. Night pay is added on top of regular and overtime.</p>
+              <div class="form-actions">
+                <span class="spacer"></span>
+                <button type="submit" class="primary">Save settings</button>
+              </div>
+            </form>
+          </details>
+          <section class="pay-history-wrap" aria-labelledby="pay-history-heading">
+            <h3 id="pay-history-heading">Past periods</h3>
+            <ul id="pay-history"></ul>
+          </section>
         </div>
       </section>
 
@@ -84,7 +161,7 @@
       <section id="view-pricing" class="view" hidden>
         <div class="pricing">
           <h2>Upgrade ShiftWise</h2>
-          <p class="lead">The calendar and rotations stay free. Pro features are marked coming soon until they ship, and payments are not live yet.</p>
+          <p class="lead">The calendar and rotations stay free. The pay tracker is available as a Pro preview until payments go live.</p>
 
           <article class="plan-card is-current">
             <h3>Free</h3>
@@ -103,7 +180,7 @@
             <ul>
               <li>Everything in Free</li>
               <li>Energy planner <em>coming soon</em></li>
-              <li>Hours, OT &amp; pay tracker <em>coming soon</em></li>
+              <li>Hours, OT &amp; pay tracker</li>
               <li>Cloud backup <em>coming soon</em></li>
               <li>Reminders <em>coming soon</em></li>
             </ul>

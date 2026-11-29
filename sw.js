@@ -1,4 +1,4 @@
-const CACHE = "shiftwise-v3";
+const CACHE = "shiftwise-v4";
 const ASSETS = [
   "./",
   "./index.html",

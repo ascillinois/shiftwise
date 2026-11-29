@@ -15,7 +15,7 @@ Built now:
   - Month calendar + upcoming-shifts list
   - Rotation generator (4 on / 4 off, 2 days / 2 nights / 4 off, 5 on / 2 off, 4 on / 3 off, or custom on/off counts) for N weeks
   - JSON export / import backup
-- Sections 2–4 are nav tabs that show “Coming soon”
+- **Section 3 — Hours & pay:** pay and overtime tracker (Pro preview). Energy and Swap tabs still show “Coming soon”
 
 ## File structure
 
@@ -23,7 +23,7 @@ Built now:
 /workspace/shift-app/
   index.html      # shell, dialogs, nav
   styles.css      # dark theme, mobile layout
-  app.js          # calendar, shifts, rotations, backup
+  app.js          # calendar, shifts, rotations, backup, pay tracker
   manifest.json   # PWA manifest
   sw.js           # cache-first app-shell service worker
   icon.svg
@@ -61,7 +61,11 @@ Storage key: `shiftwise-data-v1`
 - `start` / `end` are 24-hour `HH:MM` strings.
 - `overnight` is true when the shift crosses midnight (also inferred when `end` is earlier than or equal to `start`; equal times are treated as 24 hours).
 - `source` is optional (`"rotation"` when generated). It does not affect reads.
-- `settings` is an empty reserved object so later sections can add preferences without a messy migration.
+- `settings` holds pay-tracker preferences once the user saves them:
+  - `hourlyRate`, `overtimeAfterHours` (weekly, default 40), `dailyOvertimeAfter` (`""` / `8` / `12`), `overtimeMultiplier` (default 1.5)
+  - optional `nightDifferential` ($/hour), `nightStart` (default 22:00), `nightEnd` (default 06:00)
+  - `payPeriod` (`weekly` / `biweekly`), `payPeriodStart` (anchor date)
+- A Pro flag is stored separately in `localStorage` key `shiftwise-pro` (`"1"`), set when the app opens with `?upgraded=1`.
 
 ### How sections 2–4 should read shifts
 
@@ -74,16 +78,15 @@ Treat `data.shifts` as the source of truth. Helper rules already used in `app.js
 Suggested additions later (do not invent them in stored data until the feature ships):
 
 - **Section 2 (energy):** `settings.sleepTargetHours`, `settings.caffeineCutoffHoursBeforeStart`, and optional `energyPlans` keyed by `shift.id` or date.
-- **Section 3 (pay):** `settings.hourlyRate`, `settings.overtimeAfterHours`, `settings.overtimeMultiplier`. Hours can be derived from each shift’s duration; allow manual adjustments later.
+- **Section 3 (pay):** shipped. Hours come from each shift’s duration; overtime is weekly (default over 40h) with optional daily OT; night hours use the configured window (default 10pm–6am). Overnight shifts are attributed to their start date. Manual punch adjustments can come later.
 - **Section 4 (swap):** will need identities and a backend; until then, a local “offer this shift” flag could hang off `shift.id`.
 
 ## Next steps
 
 1. **Section 2 — Energy plan:** given a shift (especially nights / quick turnarounds), suggest a sleep window, meal times, and a caffeine cutoff.
-2. **Section 3 — Hours & pay:** sum hours from the calendar, flag overtime, estimate pay from user-entered rates.
-3. **Section 4 — Shift swap:** start local/manual (share a shift summary); real coworker swapping needs accounts later.
-4. Monetization only after the core loop is useful (likely a cheap subscription once energy + pay are in).
-5. Optional quality upgrades: mid-week start preference, notifications, cloud sync. Stay small.
+2. **Section 4 — Shift swap:** start local/manual (share a shift summary); real coworker swapping needs accounts later.
+3. Monetization: pay tracker is a Pro preview until Stripe live links replace the test checkout.
+4. Optional quality upgrades: mid-week start preference, notifications, cloud sync. Stay small.
 
 ## Limitations (step 1)
 
@@ -121,6 +124,6 @@ Sandbox catalog (test mode only):
 - Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
   - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
 
-After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. Pro features are not built yet, so that return does not unlock anything.
+After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks the Pay tracker (the tracker is also usable as a Pro preview without the flag). Service worker cache name is `shiftwise-v4`.
 
 Stripe Tax was not enabled on these test products or links. Add tax later if you collect sales tax, VAT, or GST.
