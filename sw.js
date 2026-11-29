@@ -1,4 +1,4 @@
-const CACHE = "shiftwise-v5";
+const CACHE = "shiftwise-v6";
 const ASSETS = [
   "./",
   "./index.html",
@@ -38,6 +38,32 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => cached);
       return cached || fetched;
+    })
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (!msg || msg.type !== "notify") return;
+  event.waitUntil(
+    self.registration.showNotification(msg.title || "ShiftWise", {
+      body: msg.body || "",
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      tag: msg.tag || "shiftwise",
+      data: "./",
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientsArr) => {
+      for (const client of clientsArr) {
+        if ("focus" in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow("./");
     })
   );
 });

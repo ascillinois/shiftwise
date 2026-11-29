@@ -27,6 +27,7 @@
         <button type="button" class="icon-btn" id="btn-menu" aria-label="More actions" aria-haspopup="true" aria-expanded="false" aria-controls="menu">⋯</button>
       </div>
       <div id="menu" class="menu" hidden role="menu">
+        <button type="button" role="menuitem" id="menu-settings">Settings &amp; data</button>
         <button type="button" role="menuitem" id="menu-rotation">Generate rotation</button>
         <button type="button" role="menuitem" id="menu-export">Export backup</button>
         <button type="button" role="menuitem" id="menu-import">Import backup</button>
@@ -116,6 +117,22 @@
               <div><dt>Night</dt><dd id="pay-night">0h</dd></div>
             </dl>
             <p class="hint" id="pay-breakdown"></p>
+            <form id="paycheck-form" class="paycheck-form">
+              <p class="field-label">Paycheck check</p>
+              <div class="row">
+                <label>Actual gross ($)
+                  <input type="number" name="actualGross" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                </label>
+                <label>Actual net ($)
+                  <input type="number" name="actualNet" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                </label>
+              </div>
+              <div class="form-actions">
+                <span class="spacer"></span>
+                <button type="submit" class="ghost">Save paycheck</button>
+              </div>
+              <p id="paycheck-result" class="hint" role="status"></p>
+            </form>
           </div>
           <details class="pay-settings" id="pay-settings">
             <summary>Pay settings</summary>
@@ -253,6 +270,49 @@
           <p id="pay-soon" class="pay-soon" hidden role="status">Payments launching soon</p>
         </div>
       </section>
+
+      <section id="view-settings" class="view" hidden>
+        <div class="settings-page">
+          <header class="pay-head">
+            <h2>Settings &amp; data</h2>
+          </header>
+
+          <section class="settings-card">
+            <h3>Add to Home Screen</h3>
+            <button type="button" class="primary wide" id="btn-install" hidden>Add to Home Screen</button>
+            <p id="install-ios-hint" class="hint" hidden>On iPhone or iPad, open the Share menu and tap Add to Home Screen.</p>
+            <p id="install-other-hint" class="hint" hidden>If your browser supports it, you can also install ShiftWise from the address bar.</p>
+            <p id="install-done" class="hint" hidden>ShiftWise is installed on this device.</p>
+          </section>
+
+          <section class="settings-card">
+            <h3>Backup &amp; restore</h3>
+            <p class="hint">Export all ShiftWise data on this device to a JSON file, or restore from one. Restore replaces what is stored here.</p>
+            <div class="form-actions">
+              <button type="button" class="primary" id="btn-backup-export">Export JSON backup</button>
+              <button type="button" class="ghost" id="btn-backup-import">Import backup</button>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <h3>CSV export</h3>
+            <p class="hint">Download your shifts or pay-period totals as a spreadsheet file.</p>
+            <div class="form-actions">
+              <button type="button" class="primary" id="btn-csv-shifts">Download shifts.csv</button>
+              <button type="button" class="ghost" id="btn-csv-pay">Download pay-periods.csv</button>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <h3>Shift reminders</h3>
+            <p class="hint">Optional alerts the night before at 8:00 PM and 1 hour before each shift, using your browser’s notifications. These work best when ShiftWise is open or installed. iPhone often requires Add to Home Screen, and background delivery is not guaranteed if the app has been closed.</p>
+            <label class="check"><input type="checkbox" id="remind-eve"> Night before at 8:00 PM</label>
+            <label class="check"><input type="checkbox" id="remind-hour"> 1 hour before the shift</label>
+            <p id="remind-status" class="hint"></p>
+            <button type="button" class="primary" id="btn-remind-permission">Allow notifications</button>
+          </section>
+        </div>
+      </section>
     </main>
 
     <nav class="tabbar" aria-label="Main">
@@ -327,10 +387,20 @@
   <dialog id="rotation-dialog">
     <form id="rotation-form">
       <h2>Generate rotation</h2>
+      <p class="field-label">Templates</p>
+      <div class="chips" id="rotation-templates">
+        <button type="button" data-template="4-4">4 on / 4 off</button>
+        <button type="button" data-template="dupont">DuPont</button>
+        <button type="button" data-template="pitman">Pitman 2-2-3</button>
+        <button type="button" data-template="24-48">24/48</button>
+      </div>
       <label>Pattern
         <select name="preset" id="rotation-preset">
           <option value="4-4">4 on / 4 off</option>
           <option value="2-2-4">2 days / 2 nights / 4 off</option>
+          <option value="dupont">DuPont (4-week)</option>
+          <option value="pitman">Pitman 2-2-3</option>
+          <option value="24-48">24 on / 48 off</option>
           <option value="5-2">5 on / 2 off</option>
           <option value="4-3">4 on / 3 off</option>
           <option value="custom">Custom on / off</option>

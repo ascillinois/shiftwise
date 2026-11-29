@@ -123,6 +123,13 @@ Sandbox catalog (test mode only):
 - Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
   - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
 
-After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks Pro (Pay, Energy, and Swap). Those tools are also usable as a Pro preview without the flag. Service worker cache name is `shiftwise-v5`.
+After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks Pro (Pay, Energy, and Swap). Those tools are also usable as a Pro preview without the flag. Service worker cache name is `shiftwise-v6`.
+
+## Settings, templates, and extras
+
+The Settings & data screen (from the ⋯ menu) has JSON backup/restore of all `shiftwise-*` localStorage keys (legacy shift-only backups still import), CSV downloads for shifts and pay periods, an Add to Home Screen button (`beforeinstallprompt`, with an iOS Share hint), and optional shift reminders (8:00 PM the night before and 1 hour before a shift). Reminders use the Notification API and `registration.showNotification` via the service worker; they work best when the app is open or installed, and background delivery is not guaranteed.
+
+Rotation templates (one-tap in the rotation dialog): 4 on / 4 off, DuPont (28-day: 4 nights, 3 off, 3 days, 1 off, 3 nights, 3 off, 4 days, 7 off), Pitman 2-2-3 (14-day: 2 on, 2 off, 3 on, 2 off, 2 on, 3 off), and 24/48 (24-hour shifts). Pay periods can store an actual gross/net paycheck and flag an underpayment when the estimate is more than $5 above the entered gross.
+
 
 Stripe Tax was not enabled on these test products or links. Add tax later if you collect sales tax, VAT, or GST.

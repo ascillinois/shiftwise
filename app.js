@@ -11,6 +11,20 @@ const COLORS = ["#e8a54b", "#6b8cff", "#5ecf9a", "#e07070", "#c48b6a", "#c989e5"
 const PRESETS = {
   "4-4": { cycle: ["on", "on", "on", "on", "off", "off", "off", "off"] },
   "2-2-4": { cycle: ["day", "day", "night", "night", "off", "off", "off", "off"] },
+  "dupont": {
+    cycle: [
+      "night", "night", "night", "night",
+      "off", "off", "off",
+      "day", "day", "day",
+      "off",
+      "night", "night", "night",
+      "off", "off", "off",
+      "day", "day", "day", "day",
+      "off", "off", "off", "off", "off", "off", "off",
+    ],
+  },
+  "pitman": { cycle: ["on", "on", "off", "off", "on", "on", "on", "off", "off", "on", "on", "off", "off", "off"] },
+  "24-48": { cycle: ["on24", "off", "off"] },
   "5-2": { cycle: ["on", "on", "on", "on", "on", "off", "off"] },
   "4-3": { cycle: ["on", "on", "on", "on", "off", "off", "off"] },
 };
@@ -450,7 +464,7 @@ function formatClockRange(a, b) {
 
 
 function defaultData() {
-  return { version: 1, settings: {}, shifts: [], swapLog: [] };
+  return { version: 1, settings: {}, shifts: [], swapLog: [], paychecks: {}, reminderSent: [] };
 }
 
 function load() {
@@ -459,7 +473,14 @@ function load() {
     if (!raw) return defaultData();
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.shifts)) return defaultData();
-    return { version: 1, settings: data.settings || {}, shifts: data.shifts, swapLog: Array.isArray(data.swapLog) ? data.swapLog : [] };
+    return {
+      version: 1,
+      settings: data.settings || {},
+      shifts: data.shifts,
+      swapLog: Array.isArray(data.swapLog) ? data.swapLog : [],
+      paychecks: data.paychecks && typeof data.paychecks === "object" && !Array.isArray(data.paychecks) ? data.paychecks : {},
+      reminderSent: Array.isArray(data.reminderSent) ? data.reminderSent : [],
+    };
   } catch {
     return defaultData();
   }
@@ -766,17 +787,26 @@ function buildRotationShifts(opts) {
     const iso = toISODate(d);
     const step = cycle[dayIndex % cycle.length];
     if (step === "off") continue;
-    let label, color, startT, endT;
-    if (step === "day" || (step === "on" && opts.onType === "day")) {
-      label = opts.preset === "2-2-4" ? "Day" : opts.onLabel || "Day";
+    const dual = opts.preset === "2-2-4" || opts.preset === "dupont";
+    let label, color, startT, endT, overnight;
+    if (step === "on24") {
+      label = opts.onLabel || "24h";
+      color = COLORS[5];
+      startT = opts.onStart;
+      endT = opts.onStart;
+      overnight = true;
+    } else if (step === "day" || (step === "on" && opts.onType === "day")) {
+      label = dual || step === "day" ? "Day" : opts.onLabel || "Day";
       color = COLORS[0];
-      startT = opts.preset === "2-2-4" ? opts.dayStart : opts.onStart;
-      endT = opts.preset === "2-2-4" ? opts.dayEnd : opts.onEnd;
+      startT = dual ? opts.dayStart : opts.onStart;
+      endT = dual ? opts.dayEnd : opts.onEnd;
+      overnight = timeToMin(endT) <= timeToMin(startT);
     } else if (step === "night" || (step === "on" && opts.onType === "night")) {
-      label = opts.preset === "2-2-4" ? "Night" : opts.onLabel || "Night";
+      label = dual || step === "night" ? "Night" : opts.onLabel || "Night";
       color = COLORS[1];
-      startT = opts.preset === "2-2-4" ? opts.nightStart : opts.onStart;
-      endT = opts.preset === "2-2-4" ? opts.nightEnd : opts.onEnd;
+      startT = dual ? opts.nightStart : opts.onStart;
+      endT = dual ? opts.nightEnd : opts.onEnd;
+      overnight = timeToMin(endT) <= timeToMin(startT);
     } else {
       continue;
     }
@@ -785,7 +815,7 @@ function buildRotationShifts(opts) {
       date: iso,
       start: startT,
       end: endT,
-      overnight: timeToMin(endT) <= timeToMin(startT),
+      overnight,
       label,
       color,
       source: "rotation",
@@ -827,9 +857,26 @@ function readRotationForm() {
 
 function syncRotationFields() {
   const preset = $("#rotation-preset").value;
+  const dual = preset === "2-2-4" || preset === "dupont";
   $("#custom-counts").hidden = preset !== "custom";
-  $("#dual-shift-fields").hidden = preset !== "2-2-4";
-  $("#single-shift-fields").hidden = preset === "2-2-4";
+  $("#dual-shift-fields").hidden = !dual;
+  $("#single-shift-fields").hidden = dual;
+  let hint = $("#rotation-24-hint");
+  if (!hint) {
+    hint = document.createElement("p");
+    hint.id = "rotation-24-hint";
+    hint.className = "hint";
+    $("#single-shift-fields").append(hint);
+  }
+  hint.hidden = preset !== "24-48";
+  hint.textContent = preset === "24-48" ? "Each on-day is a 24-hour shift, ending the next day at the same start time." : "";
+  if (preset === "24-48") {
+    const form = $("#rotation-form");
+    form.onEnd.value = form.onStart.value || "07:00";
+  }
+  $$("#rotation-templates [data-template]").forEach((b) => {
+    b.classList.toggle("is-on", b.dataset.template === preset);
+  });
   updateRotationSummary();
 }
 
@@ -893,23 +940,128 @@ function generateRotation(e) {
 }
 
 /* ---------- backup ---------- */
-function exportBackup() {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+function csvEscape(value) {
+  const s = value == null ? "" : String(value);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function toCsv(rows) {
+  return rows.map((row) => row.map(csvEscape).join(",")).join("\n") + "\n";
+}
+
+function shiftsToCsv(shifts) {
+  const rows = [["date", "start", "end", "overnight", "label", "hours", "offered"]];
+  const list = [...(shifts || [])].sort((a, b) => a.date.localeCompare(b.date) || timeToMin(a.start) - timeToMin(b.start));
+  for (const s of list) {
+    rows.push([
+      s.date,
+      s.start,
+      s.end,
+      isOvernight(s) ? "yes" : "no",
+      s.label || "Shift",
+      (durationMinutes(s) / 60).toFixed(2),
+      s.offered ? "yes" : "no",
+    ]);
+  }
+  return toCsv(rows);
+}
+
+function payPeriodsToCsv(shifts, settings, paychecks, throughIso) {
+  const rows = [["periodStart", "periodEnd", "regularHours", "overtimeHours", "nightHours", "estimatedGross", "actualGross", "actualNet", "difference"]];
+  const starts = listPayPeriodStarts(shifts, settings, throughIso);
+  for (const start of starts) {
+    const row = computePayPeriod(shifts, settings, start);
+    const rec = (paychecks || {})[start] || {};
+    const hasGross = rec.gross !== "" && rec.gross != null && Number.isFinite(Number(rec.gross));
+    const actual = hasGross ? Number(rec.gross) : "";
+    const hasNet = rec.net !== "" && rec.net != null && Number.isFinite(Number(rec.net));
+    const diff = hasGross ? (Math.round((row.gross - actual) * 100) / 100).toFixed(2) : "";
+    rows.push([
+      row.periodStart,
+      row.periodEnd,
+      (row.regularMins / 60).toFixed(2),
+      (row.otMins / 60).toFixed(2),
+      (row.nightMins / 60).toFixed(2),
+      row.gross.toFixed(2),
+      hasGross ? actual.toFixed(2) : "",
+      hasNet ? Number(rec.net).toFixed(2) : "",
+      diff,
+    ]);
+  }
+  return toCsv(rows);
+}
+
+function downloadText(filename, text, mime) {
+  const blob = new Blob([text], { type: mime || "text/plain" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `shiftwise-backup-${todayIso}.json`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+function collectAppStorage() {
+  const out = {};
+  if (typeof localStorage === "undefined") return out;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith("shiftwise-")) out[key] = localStorage.getItem(key);
+  }
+  return out;
+}
+
+function exportBackup() {
+  const payload = {
+    app: "shiftwise",
+    version: 2,
+    exported: todayIso,
+    localStorage: collectAppStorage(),
+    data,
+  };
+  downloadText(`shiftwise-backup-${todayIso}.json`, JSON.stringify(payload, null, 2), "application/json");
   toast("Backup downloaded");
 }
 
-function isValidBackup(obj) {
-  return (
-    obj &&
-    typeof obj === "object" &&
-    Array.isArray(obj.shifts) &&
-    obj.shifts.every((s) => s && typeof s.date === "string" && typeof s.start === "string" && typeof s.end === "string")
+function exportShiftsCsv() {
+  downloadText(`shiftwise-shifts-${todayIso}.csv`, shiftsToCsv(data.shifts), "text/csv");
+  toast("Shifts CSV downloaded");
+}
+
+function exportPayCsv() {
+  downloadText(
+    `shiftwise-pay-periods-${todayIso}.csv`,
+    payPeriodsToCsv(data.shifts, data.settings, data.paychecks, todayIso),
+    "text/csv"
   );
+  toast("Pay periods CSV downloaded");
+}
+
+function isValidBackup(obj) {
+  if (!obj || typeof obj !== "object") return false;
+  if (obj.app === "shiftwise" && obj.localStorage && typeof obj.localStorage === "object") return true;
+  return Array.isArray(obj.shifts) && obj.shifts.every((s) => s && typeof s.date === "string" && typeof s.start === "string" && typeof s.end === "string");
+}
+
+function applyLoadedData(obj) {
+  data = {
+    version: 1,
+    settings: obj.settings && typeof obj.settings === "object" ? obj.settings : {},
+    swapLog: Array.isArray(obj.swapLog) ? obj.swapLog : [],
+    paychecks: obj.paychecks && typeof obj.paychecks === "object" && !Array.isArray(obj.paychecks) ? obj.paychecks : {},
+    reminderSent: Array.isArray(obj.reminderSent) ? obj.reminderSent : [],
+    shifts: (obj.shifts || []).map((s) => ({
+      id: s.id || uid(),
+      date: s.date,
+      start: s.start,
+      end: s.end,
+      overnight: !!s.overnight || timeToMin(s.end) <= timeToMin(s.start),
+      label: (s.label || "Shift").toString().slice(0, 40),
+      color: COLORS.includes(s.color) || /^#[0-9a-fA-F]{6}$/.test(s.color || "") ? s.color : COLORS[0],
+      source: s.source,
+      offered: !!s.offered,
+    })),
+  };
+  save(data);
 }
 
 function importBackup(file) {
@@ -921,24 +1073,22 @@ function importBackup(file) {
         toast("That file is not a ShiftWise backup");
         return;
       }
-      if (!confirm(`Replace all current shifts with this backup (${obj.shifts.length} shifts)?`)) return;
-      data = {
-        version: 1,
-        settings: obj.settings && typeof obj.settings === "object" ? obj.settings : {},
-        swapLog: Array.isArray(obj.swapLog) ? obj.swapLog : [],
-        shifts: obj.shifts.map((s) => ({
-          id: s.id || uid(),
-          date: s.date,
-          start: s.start,
-          end: s.end,
-          overnight: !!s.overnight || timeToMin(s.end) <= timeToMin(s.start),
-          label: (s.label || "Shift").toString().slice(0, 40),
-          color: COLORS.includes(s.color) || /^#[0-9a-fA-F]{6}$/.test(s.color || "") ? s.color : COLORS[0],
-          source: s.source,
-          offered: !!s.offered,
-        })),
-      };
-      save(data);
+      if (!confirm("Replace all ShiftWise data on this device with this backup? This cannot be undone.")) return;
+      if (obj.localStorage && typeof obj.localStorage === "object") {
+        const existing = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("shiftwise-")) existing.push(key);
+        }
+        existing.forEach((key) => localStorage.removeItem(key));
+        for (const [key, value] of Object.entries(obj.localStorage)) {
+          if (key.startsWith("shiftwise-") && typeof value === "string") localStorage.setItem(key, value);
+        }
+        data = load();
+        if (!data.shifts.length && obj.data && Array.isArray(obj.data.shifts)) applyLoadedData(obj.data);
+      } else {
+        applyLoadedData(obj);
+      }
       render();
       toast("Backup restored");
     } catch {
@@ -946,6 +1096,45 @@ function importBackup(file) {
     }
   };
   reader.readAsText(file);
+}
+
+function dueReminders(shifts, settings, sent, now) {
+  const s = settings || {};
+  const eveOn = s.remindNightBefore !== false;
+  const hourOn = s.remindHourBefore !== false;
+  const sentSet = new Set(sent || []);
+  const out = [];
+  for (const shift of shifts || []) {
+    if (!shift.date || !shift.start) continue;
+    const start = shiftDateTime(shift, "start");
+    if (start <= now) continue;
+    const id = shift.id || `${shift.date}-${shift.start}`;
+    if (eveOn) {
+      const at = dateTimeFrom(addDays(shift.date, -1), "20:00");
+      const key = `${id}:eve`;
+      if (!sentSet.has(key) && at <= now) {
+        out.push({
+          key,
+          at,
+          title: "Shift tomorrow",
+          body: `${shift.label || "Shift"} ${formatDayLong(shift.date)} · ${formatRange(shift)}`,
+        });
+      }
+    }
+    if (hourOn) {
+      const at = addMinutesDate(start, -60);
+      const key = `${id}:hour`;
+      if (!sentSet.has(key) && at <= now) {
+        out.push({
+          key,
+          at,
+          title: "Shift in 1 hour",
+          body: `${shift.label || "Shift"} starts at ${formatTime(shift.start)}`,
+        });
+      }
+    }
+  }
+  return out;
 }
 
 /* ---------- pay tracker ---------- */
@@ -1041,6 +1230,34 @@ function renderPay() {
     }
   }
   $("#pay-breakdown").textContent = parts.join(" + ");
+  const payForm = $("#paycheck-form");
+  const rec = (data.paychecks || {})[payPeriodCursor] || {};
+  if (payForm) {
+    if (document.activeElement !== payForm.actualGross && document.activeElement !== payForm.actualNet) {
+      payForm.actualGross.value = rec.gross != null && rec.gross !== "" ? rec.gross : "";
+      payForm.actualNet.value = rec.net != null && rec.net !== "" ? rec.net : "";
+    }
+  }
+  const result = $("#paycheck-result");
+  if (result) {
+    result.classList.remove("is-warn");
+    const actual = rec.gross !== "" && rec.gross != null ? Number(rec.gross) : NaN;
+    if (!hasRate) {
+      result.textContent = "Set an hourly rate and save a paycheck to compare.";
+    } else if (!Number.isFinite(actual)) {
+      result.textContent = "Enter the gross (and optional net) from your paycheck to compare it with the estimate.";
+    } else {
+      const diff = Math.round((summary.gross - actual) * 100) / 100;
+      if (diff > 5) {
+        result.classList.add("is-warn");
+        result.textContent = `This period's estimate is ${formatMoney(diff)} more than the gross you entered. That may be an underpayment.`;
+      } else if (diff < -5) {
+        result.textContent = `Received gross is ${formatMoney(-diff)} more than the estimate (${formatMoney(actual)} vs ${formatMoney(summary.gross)}).`;
+      } else {
+        result.textContent = `Received gross is close to the estimate (${formatMoney(actual)} vs ${formatMoney(summary.gross)}).`;
+      }
+    }
+  }
   const history = $("#pay-history");
   const starts = listPayPeriodStarts(data.shifts, data.settings, todayIso).filter((start) => start < currentStart);
   history.replaceChildren();
@@ -1404,9 +1621,171 @@ function onSwapClick(e) {
   else if (act === "withdraw") withdrawOffer(id);
 }
 
+/* ---------- settings, install, reminders ---------- */
+let deferredInstall = null;
+
+function isStandalone() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+function isIosDevice() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+function updateInstallUi() {
+  const btn = $("#btn-install");
+  const ios = $("#install-ios-hint");
+  const other = $("#install-other-hint");
+  const done = $("#install-done");
+  if (!btn) return;
+  if (isStandalone()) {
+    btn.hidden = true;
+    if (ios) ios.hidden = true;
+    if (other) other.hidden = true;
+    if (done) done.hidden = false;
+    return;
+  }
+  if (done) done.hidden = true;
+  if (deferredInstall) {
+    btn.hidden = false;
+    if (ios) ios.hidden = true;
+    if (other) other.hidden = true;
+  } else if (isIosDevice()) {
+    btn.hidden = true;
+    if (ios) ios.hidden = false;
+    if (other) other.hidden = true;
+  } else {
+    btn.hidden = true;
+    if (ios) ios.hidden = true;
+    if (other) other.hidden = false;
+  }
+}
+
+async function promptInstall() {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null;
+  updateInstallUi();
+}
+
+function reminderPermission() {
+  if (typeof Notification === "undefined") return "unsupported";
+  return Notification.permission;
+}
+
+function renderReminderUi() {
+  const eve = $("#remind-eve");
+  const hour = $("#remind-hour");
+  const status = $("#remind-status");
+  const s = data.settings || {};
+  if (eve) eve.checked = s.remindNightBefore !== false;
+  if (hour) hour.checked = s.remindHourBefore !== false;
+  if (!status) return;
+  const perm = reminderPermission();
+  if (perm === "unsupported") status.textContent = "This browser does not support notifications.";
+  else if (perm === "granted") status.textContent = "Notifications are allowed.";
+  else if (perm === "denied") status.textContent = "Notifications are blocked in this browser. You can change that in the site settings.";
+  else status.textContent = "Notifications are off until you allow them.";
+}
+
+function renderSettings() {
+  updateInstallUi();
+  renderReminderUi();
+}
+
+function saveReminderToggles() {
+  data.settings = data.settings || {};
+  data.settings.remindNightBefore = $("#remind-eve").checked;
+  data.settings.remindHourBefore = $("#remind-hour").checked;
+  save(data);
+  renderReminderUi();
+}
+
+async function requestReminderPermission() {
+  if (typeof Notification === "undefined") {
+    toast("Notifications are not supported in this browser");
+    renderReminderUi();
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm === "granted") {
+    saveReminderToggles();
+    toast("Notifications allowed");
+    tickReminders();
+  } else {
+    toast("Notifications were not allowed");
+  }
+  renderReminderUi();
+}
+
+function showReminder(job) {
+  const payload = { type: "notify", title: job.title, body: job.body, tag: job.key };
+  if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+    navigator.serviceWorker.ready.then((reg) => {
+      if (reg.active) reg.active.postMessage(payload);
+      else if (reg.showNotification) {
+        return reg.showNotification(job.title, { body: job.body, icon: "./icon-192.png", tag: job.key, data: "./" });
+      }
+    }).catch(() => {
+      try { new Notification(job.title, { body: job.body, tag: job.key }); } catch {}
+    });
+  } else {
+    try { new Notification(job.title, { body: job.body, tag: job.key }); } catch {}
+  }
+}
+
+function tickReminders() {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const s = data.settings || {};
+  if (s.remindNightBefore === false && s.remindHourBefore === false) return;
+  const due = dueReminders(data.shifts, s, data.reminderSent || [], new Date());
+  if (!due.length) return;
+  data.reminderSent = data.reminderSent || [];
+  for (const job of due) {
+    showReminder(job);
+    data.reminderSent.push(job.key);
+  }
+  if (data.reminderSent.length > 200) data.reminderSent = data.reminderSent.slice(-200);
+  save(data);
+}
+
+function savePaycheckFromForm(e) {
+  if (e) e.preventDefault();
+  const form = $("#paycheck-form");
+  if (!form || !payPeriodCursor) return;
+  data.paychecks = data.paychecks || {};
+  const gross = form.actualGross.value;
+  const net = form.actualNet.value;
+  if (gross === "" && net === "") delete data.paychecks[payPeriodCursor];
+  else {
+    data.paychecks[payPeriodCursor] = {
+      gross: gross === "" ? "" : Number(gross),
+      net: net === "" ? "" : Number(net),
+    };
+  }
+  save(data);
+  renderPay();
+  toast("Paycheck saved");
+}
+
+function applyRotationTemplate(preset) {
+  const form = $("#rotation-form");
+  form.preset.value = preset;
+  if (preset === "24-48") {
+    form.onStart.value = form.onStart.value || "07:00";
+    form.onEnd.value = form.onStart.value;
+    if (!form.onLabel.value || form.onLabel.value === "Day" || form.onLabel.value === "Night") form.onLabel.value = "24h";
+  } else if (form.onLabel.value === "24h") {
+    form.onType.value = "day";
+    applyOnTypeDefaults();
+  }
+  syncRotationFields();
+}
+
 /* ---------- nav, menu, toast, sw ---------- */
 function showView(name) {
-  const allowed = ["calendar", "energy", "pay", "swap", "pricing"];
+  const allowed = ["calendar", "energy", "pay", "swap", "pricing", "settings"];
   if (!allowed.includes(name)) name = "calendar";
   $$(".view").forEach((v) => {
     v.hidden = v.id !== "view-" + name;
@@ -1422,6 +1801,7 @@ function showView(name) {
   if (name === "pay") renderPay();
   if (name === "energy") renderEnergy();
   if (name === "swap") renderSwap();
+  if (name === "settings") renderSettings();
 }
 
 function openPricing() {
@@ -1462,7 +1842,7 @@ function init() {
   $$(".nav-btn").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
   incomingSwap = captureIncomingSwap();
   const startView = incomingSwap ? "swap" : (location.hash || "#calendar").slice(1);
-  showView(["calendar", "energy", "pay", "swap", "pricing"].includes(startView) ? startView : "calendar");
+  showView(["calendar", "energy", "pay", "swap", "pricing", "settings"].includes(startView) ? startView : "calendar");
 
   $("#btn-prev").addEventListener("click", () => {
     viewMonth -= 1;
@@ -1517,6 +1897,10 @@ function init() {
   document.addEventListener("click", (e) => {
     if (!$("#menu").hidden && !e.target.closest("#menu") && e.target !== $("#btn-menu")) closeMenu();
   });
+  $("#menu-settings").addEventListener("click", () => {
+    closeMenu();
+    showView("settings");
+  });
   $("#menu-rotation").addEventListener("click", () => {
     closeMenu();
     openRotationDialog();
@@ -1548,6 +1932,31 @@ function init() {
     toast("Pay settings saved");
   });
   $("#pay-form").addEventListener("change", savePaySettingsFromForm);
+  $("#paycheck-form").addEventListener("submit", savePaycheckFromForm);
+  $("#btn-backup-export").addEventListener("click", exportBackup);
+  $("#btn-backup-import").addEventListener("click", () => $("#import-file").click());
+  $("#btn-csv-shifts").addEventListener("click", exportShiftsCsv);
+  $("#btn-csv-pay").addEventListener("click", exportPayCsv);
+  $("#btn-install").addEventListener("click", promptInstall);
+  $("#btn-remind-permission").addEventListener("click", requestReminderPermission);
+  $("#remind-eve").addEventListener("change", saveReminderToggles);
+  $("#remind-hour").addEventListener("change", saveReminderToggles);
+  $("#rotation-templates").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-template]");
+    if (btn) applyRotationTemplate(btn.dataset.template);
+  });
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    updateInstallUi();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    updateInstallUi();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") tickReminders();
+  });
   $("#pay-prev").addEventListener("click", () => stepPayPeriod(-1));
   $("#pay-next").addEventListener("click", () => stepPayPeriod(1));
   $("#pay-history").addEventListener("click", (e) => {
@@ -1567,11 +1976,18 @@ function init() {
 
   $("#rotation-preset").addEventListener("change", syncRotationFields);
   $("#on-type").addEventListener("change", applyOnTypeDefaults);
-  $("#rotation-form").addEventListener("input", updateRotationSummary);
+  $("#rotation-form").addEventListener("input", () => {
+    const form = $("#rotation-form");
+    if (form.preset.value === "24-48") form.onEnd.value = form.onStart.value;
+    updateRotationSummary();
+  });
   $("#rotation-form").addEventListener("submit", generateRotation);
   $("#btn-rotation-cancel").addEventListener("click", () => $("#rotation-dialog").close());
 
   render();
+  updateInstallUi();
+  tickReminders();
+  setInterval(tickReminders, 60000);
 
   if (new URLSearchParams(location.search).get("upgraded") === "1") {
     markPro();
@@ -1615,5 +2031,11 @@ if (typeof module !== "undefined" && module.exports) {
     decodeSwapPayload,
     swapShareUrl,
     swapShareText,
+    PRESETS,
+    buildRotationShifts,
+    rotationCycle,
+    shiftsToCsv,
+    payPeriodsToCsv,
+    dueReminders,
   };
 }
