@@ -13,6 +13,37 @@
   --radius: 16px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --tabbar-h: 64px;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #f6f1e8;
+  --surface: #fffaf3;
+  --surface-2: #efe6d8;
+  --text: #1c1610;
+  --muted: #6f6558;
+  --accent: #c67b1a;
+  --accent-ink: #1a140c;
+  --danger: #c44545;
+  --border: #d9cfc0;
+  --today-ring: #c67b1a;
+  --shadow: 0 10px 36px rgba(40, 30, 16, 0.12);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f6f1e8;
+    --surface: #fffaf3;
+    --surface-2: #efe6d8;
+    --text: #1c1610;
+    --muted: #6f6558;
+    --accent: #c67b1a;
+    --accent-ink: #1a140c;
+    --danger: #c44545;
+    --border: #d9cfc0;
+    --today-ring: #c67b1a;
+    --shadow: 0 10px 36px rgba(40, 30, 16, 0.12);
+    color-scheme: light;
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -597,3 +628,37 @@ label input, label select, label textarea {
 .weekday-picks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; }
 .weekday-picks .check { margin: 4px 0; font-size: 0.88rem; }
 #rotation-preset-hint { margin: 0 0 8px; min-height: 0; }
+
+.onboard {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.62);
+}
+.onboard[hidden] { display: none; }
+.onboard-card {
+  width: min(420px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px 16px 12px;
+  box-shadow: var(--shadow);
+}
+.onboard-card h2 { margin: 0 0 14px; font-size: 1.2rem; }
+.onboard-actions { display: flex; flex-direction: column; gap: 8px; }
+.onboard-skip {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 44px;
+}

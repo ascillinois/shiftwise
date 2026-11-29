@@ -123,7 +123,7 @@ Sandbox catalog (test mode only):
 - Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
   - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
 
-After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks Pro (Pay, Energy, and Swap). Those tools are also usable as a Pro preview without the flag. Service worker cache name is `shiftwise-v7`.
+After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. The app sets the `shiftwise-pro` flag if it sees `?upgraded=1` **or** a `session_id` (Stripe `{CHECKOUT_SESSION_ID}`). TODO: require both query params and verify the Checkout Session with Stripe before unlocking; Payment Link redirects still need `session_id={CHECKOUT_SESSION_ID}` added on the Stripe side. Pro tools also work as a preview without the flag. First-run onboarding (shift length, template, optional rate) is skippable and stored in `shiftwise-onboarded`. Theme is `system` / `light` / `dark` in `shiftwise-theme`, and follows the system by default. Service worker cache name is `shiftwise-v8`.
 
 ## Settings, templates, and extras
 

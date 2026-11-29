@@ -7,6 +7,8 @@ const PAYMENT_LINKS = {
 };
 const STORAGE_KEY = "shiftwise-data-v1";
 const PRO_KEY = "shiftwise-pro";
+const THEME_KEY = "shiftwise-theme";
+const ONBOARD_KEY = "shiftwise-onboarded";
 const COLORS = ["#e8a54b", "#6b8cff", "#5ecf9a", "#e07070", "#c48b6a", "#c989e5"];
 const PRESETS = {
   "4-4": { cycle: ["on", "on", "on", "on", "off", "off", "off", "off"] },
@@ -269,6 +271,185 @@ function markPro() {
     localStorage.setItem(PRO_KEY, "1");
   } catch {}
 }
+
+function applyTheme(theme) {
+  const value = theme === "light" || theme === "dark" ? theme : "system";
+  try {
+    if (value === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, value);
+  } catch {}
+  if (value === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", value);
+  const dark = value === "dark" || (value === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark || (value === "system" && window.matchMedia && !window.matchMedia("(prefers-color-scheme: light)").matches) ? "#12100e" : "#f6f1e8");
+  const sel = $("#theme-select");
+  if (sel && sel.value !== value) sel.value = value;
+}
+
+function currentTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === "light" || t === "dark" ? t : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function maybeUnlockProFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const upgraded = params.get("upgraded") === "1";
+  const sessionId = params.get("session_id");
+  // Accept either ?upgraded=1 or ?session_id=... for now. TODO: require both and verify the Checkout Session with Stripe.
+  if (!upgraded && !sessionId) return;
+  markPro();
+  toast("Thanks. Pro is unlocked (Pay, Energy, and Swap).");
+  params.delete("upgraded");
+  params.delete("session_id");
+  const q = params.toString();
+  history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+  render();
+}
+
+const ONBOARD_TEMPLATES = {
+  8: [
+    { preset: "8h-day", label: "Day, 7:00 AM–3:00 PM, 5 on / 2 off" },
+    { preset: "8h-swing", label: "Swing, 3:00 PM–11:00 PM, 5 on / 2 off" },
+    { preset: "8h-grave", label: "Grave, 11:00 PM–7:00 AM, 5 on / 2 off" },
+    { preset: "8h-rotate", label: "Rotating: Day → Swing → Grave each week" },
+  ],
+  12: [
+    { preset: "4-4", label: "4 on / 4 off, days 7:00 AM–7:00 PM" },
+    { preset: "4-4-night", label: "4 on / 4 off, nights 7:00 PM–7:00 AM" },
+    { preset: "2-2-4", label: "2 days / 2 nights / 4 off" },
+    { preset: "dupont", label: "DuPont (4-week day/night cycle)" },
+    { preset: "pitman", label: "Pitman 2-2-3" },
+  ],
+};
+
+let onboard = { step: 1, length: 0, preset: "" };
+
+function markOnboarded() {
+  try { localStorage.setItem(ONBOARD_KEY, "1"); } catch {}
+}
+
+function shouldShowOnboard() {
+  try {
+    if (localStorage.getItem(ONBOARD_KEY) === "1") return false;
+  } catch {}
+  if (data.shifts && data.shifts.length) {
+    markOnboarded();
+    return false;
+  }
+  return true;
+}
+
+function showOnboardStep(step) {
+  onboard.step = step;
+  const title = $("#onboard-title");
+  const progress = $("#onboard-progress");
+  $("#onboard-step-1").hidden = step !== 1;
+  $("#onboard-step-2").hidden = step !== 2;
+  $("#onboard-step-3").hidden = step !== 3;
+  if (progress) progress.textContent = `Step ${step} of 3`;
+  if (step === 1 && title) title.textContent = "How long are your shifts?";
+  if (step === 2) {
+    if (title) title.textContent = "Pick a starting pattern";
+    const wrap = $("#onboard-templates");
+    wrap.replaceChildren();
+    for (const item of ONBOARD_TEMPLATES[onboard.length] || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "primary wide";
+      btn.dataset.onboardPreset = item.preset;
+      btn.textContent = item.label;
+      wrap.append(btn);
+    }
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "ghost wide";
+    back.dataset.onboardBack = "1";
+    back.textContent = "Back";
+    wrap.append(back);
+  }
+  if (step === 3 && title) title.textContent = "What's your hourly rate? (optional)";
+}
+
+function closeOnboard(flagDone) {
+  if (flagDone) markOnboarded();
+  const el = $("#onboard");
+  if (el) el.hidden = true;
+}
+
+function onboardOpts(preset) {
+  const weeks = 8;
+  const startDate = todayIso;
+  const base = {
+    preset,
+    startDate,
+    weeks,
+    onType: "day",
+    onStart: "07:00",
+    onEnd: "19:00",
+    onLabel: "Day",
+    dayStart: "07:00",
+    dayEnd: "19:00",
+    nightStart: "19:00",
+    nightEnd: "07:00",
+  };
+  if (preset === "4-4-night") {
+    return { ...base, preset: "4-4", onType: "night", onStart: "19:00", onEnd: "07:00", onLabel: "Night" };
+  }
+  if (preset === "8h-day") return { ...base, onStart: "07:00", onEnd: "15:00", onLabel: "Day" };
+  if (preset === "8h-swing") return { ...base, onStart: "15:00", onEnd: "23:00", onLabel: "Swing" };
+  if (preset === "8h-grave") return { ...base, onStart: "23:00", onEnd: "07:00", onLabel: "Grave" };
+  return base;
+}
+
+function finishOnboard() {
+  const opts = onboardOpts(onboard.preset);
+  const created = buildRotationShifts(opts);
+  if (created.length) data.shifts.push(...created);
+  const rate = Number($("#onboard-rate").value);
+  if (Number.isFinite(rate) && rate > 0) {
+    data.settings = data.settings || {};
+    data.settings.hourlyRate = rate;
+  }
+  save(data);
+  closeOnboard(true);
+  const d = parseISODate(opts.startDate);
+  viewYear = d.getFullYear();
+  viewMonth = d.getMonth();
+  render();
+  toast(created.length ? `Added ${created.length} shifts` : "You're all set");
+}
+
+function startOnboard() {
+  const el = $("#onboard");
+  if (!el) return;
+  onboard = { step: 1, length: 0, preset: "" };
+  showOnboardStep(1);
+  el.hidden = false;
+}
+
+function onOnboardClick(e) {
+  const len = e.target.closest("[data-onboard-len]");
+  if (len) {
+    onboard.length = Number(len.dataset.onboardLen);
+    showOnboardStep(2);
+    return;
+  }
+  if (e.target.closest("[data-onboard-back]")) {
+    showOnboardStep(1);
+    return;
+  }
+  const presetBtn = e.target.closest("[data-onboard-preset]");
+  if (presetBtn) {
+    onboard.preset = presetBtn.dataset.onboardPreset;
+    showOnboardStep(3);
+  }
+}
+
 
 const PREP_MINUTES = 45;
 const CAFFEINE_LEAD_HOURS = 6;
@@ -1775,6 +1956,8 @@ function renderReminderUi() {
 function renderSettings() {
   updateInstallUi();
   renderReminderUi();
+  const sel = $("#theme-select");
+  if (sel) sel.value = currentTheme();
 }
 
 function saveReminderToggles() {
@@ -2088,14 +2271,20 @@ function init() {
   tickReminders();
   setInterval(tickReminders, 60000);
 
-  if (new URLSearchParams(location.search).get("upgraded") === "1") {
-    markPro();
-    toast("Thanks. Pro is unlocked (Pay, Energy, and Swap).");
-    const params = new URLSearchParams(location.search);
-    params.delete("upgraded");
-    const q = params.toString();
-    history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
-    render();
+  maybeUnlockProFromUrl();
+  const themeSel = $("#theme-select");
+  if (themeSel) {
+    themeSel.value = currentTheme();
+    themeSel.addEventListener("change", () => applyTheme(themeSel.value));
+  }
+  applyTheme(currentTheme());
+  const onboardEl = $("#onboard");
+  if (onboardEl) {
+    onboardEl.addEventListener("click", onOnboardClick);
+    $("#onboard-skip").addEventListener("click", () => closeOnboard(true));
+    $("#onboard-back").addEventListener("click", () => showOnboardStep(2));
+    $("#onboard-finish").addEventListener("click", finishOnboard);
+    if (shouldShowOnboard() && !incomingSwap) startOnboard();
   }
 
   if ("serviceWorker" in navigator) {
