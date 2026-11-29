@@ -246,9 +246,211 @@ function markPro() {
   } catch {}
 }
 
+const PREP_MINUTES = 45;
+const CAFFEINE_LEAD_HOURS = 6;
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function timeFromDate(d) {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function dateTimeFrom(iso, hhmm, dayOffset = 0) {
+  const d = parseISODate(iso);
+  if (dayOffset) d.setDate(d.getDate() + dayOffset);
+  const [h, m] = hhmm.split(":").map(Number);
+  d.setHours(h, m, 0, 0);
+  return d;
+}
+
+function addMinutesDate(d, mins) {
+  return new Date(d.getTime() + mins * 60000);
+}
+
+function shiftDateTime(shift, which) {
+  if (which === "end") {
+    const overnight = isOvernight(shift) || timeToMin(shift.end) <= timeToMin(shift.start);
+    return dateTimeFrom(shift.date, shift.end, overnight ? 1 : 0);
+  }
+  return dateTimeFrom(shift.date, shift.start, 0);
+}
+
+function shiftKind(shift) {
+  if (isOvernight(shift) || timeToMin(shift.start) >= 18 * 60 || timeToMin(shift.start) < 6 * 60) return "night";
+  if (timeToMin(shift.start) >= 12 * 60) return "swing";
+  return "day";
+}
+
+function normalizeEnergySettings(raw) {
+  const s = raw || {};
+  const sleep = Number(s.sleepTargetHours);
+  const commute = Number(s.commuteMinutes);
+  return {
+    sleepTargetHours: Number.isFinite(sleep) && sleep > 0 ? sleep : 7.5,
+    commuteMinutes: Number.isFinite(commute) && commute >= 0 ? commute : 0,
+  };
+}
+
+function findPreviousShift(shifts, shift) {
+  const start = shiftDateTime(shift, "start").getTime();
+  let best = null;
+  let bestT = -Infinity;
+  for (const s of shifts || []) {
+    if (s === shift || (shift.id && s.id && s.id === shift.id)) continue;
+    if (!s.date || !s.start || !s.end) continue;
+    const t = shiftDateTime(s, "end").getTime();
+    if (t <= start && t > bestT) {
+      best = s;
+      bestT = t;
+    }
+  }
+  return best;
+}
+
+function buildEnergyPlan(shift, prev, settings) {
+  const s = normalizeEnergySettings(settings);
+  const sleepMin = Math.round(s.sleepTargetHours * 60);
+  const commute = s.commuteMinutes;
+  const kind = shiftKind(shift);
+  const start = shiftDateTime(shift, "start");
+  const end = shiftDateTime(shift, "end");
+  const depart = addMinutesDate(start, -commute);
+  const wake = addMinutesDate(start, -(commute + PREP_MINUTES));
+  const prevKind = prev ? shiftKind(prev) : null;
+  let transition = null;
+  if (prevKind && kind === "night" && prevKind !== "night") transition = "day-to-night";
+  else if (prevKind && kind !== "night" && prevKind === "night") transition = "night-to-day";
+
+  let sleepEnd = wake;
+  let sleepStart = addMinutesDate(sleepEnd, -sleepMin);
+  let nap = null;
+  let caffeineCutoff;
+  let light;
+  let advice;
+
+  if (kind === "night") {
+    const home = addMinutesDate(end, commute);
+    caffeineCutoff = addMinutesDate(addMinutesDate(home, 30), -CAFFEINE_LEAD_HOURS * 60);
+    if (transition === "day-to-night") {
+      sleepEnd = addMinutesDate(depart, -4 * 60);
+      sleepStart = addMinutesDate(sleepEnd, -sleepMin);
+      nap = {
+        start: addMinutesDate(depart, -180),
+        end: addMinutesDate(depart, -90),
+        note: "90-minute nap before this first night.",
+      };
+      advice = "You're switching from days to nights. Sleep later into the day, then take a 90-minute nap so you aren't awake for 24 hours.";
+      light = "Get some afternoon light after you wake, then bright light at the start of the night shift. Wear sunglasses on the morning commute home.";
+    } else {
+      if (prev && prevKind === "night") {
+        const earliest = addMinutesDate(addMinutesDate(shiftDateTime(prev, "end"), commute), 30);
+        if (earliest > sleepStart && earliest < sleepEnd) sleepStart = earliest;
+      }
+      nap = {
+        start: addMinutesDate(depart, -120),
+        end: addMinutesDate(depart, -90),
+        note: "Optional 20–30 minute nap if you woke early.",
+      };
+      advice = "Keep the bedroom dark and cool for daytime sleep. Use the short nap only if the main sleep was short.";
+      light = "Use bright light at the start of the night shift. Wear sunglasses on the way home and block light in the bedroom.";
+    }
+  } else {
+    caffeineCutoff = addMinutesDate(sleepStart, -CAFFEINE_LEAD_HOURS * 60);
+    if (transition === "night-to-day") {
+      const napStart = dateTimeFrom(shift.date, "14:00");
+      if (end <= napStart) {
+        nap = { start: napStart, end: addMinutesDate(napStart, 20), note: "Optional 20-minute nap only." };
+      }
+      advice = "You're switching from nights to days. After the last night shift, keep the morning sleep shorter (about 4 hours) so you can go to bed on time tonight. Get bright morning light.";
+      light = "Get bright light as soon as you can in the morning. Avoid a long afternoon nap.";
+    } else {
+      advice = kind === "swing"
+        ? "A swing shift can delay bedtime. Protect your sleep window and keep the same wake time when you can."
+        : "Aim for a consistent bedtime so the next shift feels easier.";
+      light = "Get bright light after you wake. Dim lights and screens in the hour before bed.";
+    }
+  }
+
+  return { kind, transition, sleepStart, sleepEnd, nap, caffeineCutoff, light, advice, wake, depart };
+}
+
+function b64UrlEncode(str) {
+  const b64 = typeof Buffer !== "undefined"
+    ? Buffer.from(str, "utf8").toString("base64")
+    : btoa(unescape(encodeURIComponent(str)));
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function b64UrlDecode(str) {
+  let b64 = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  if (typeof Buffer !== "undefined") return Buffer.from(b64, "base64").toString("utf8");
+  return decodeURIComponent(escape(atob(b64)));
+}
+
+function encodeSwapPayload(shift) {
+  const payload = {
+    v: 1,
+    date: shift.date,
+    start: shift.start,
+    end: shift.end,
+    overnight: !!(shift.overnight || isOvernight(shift)),
+    label: (shift.label || "Shift").toString().slice(0, 40),
+  };
+  if (shift.color) payload.color = shift.color;
+  return b64UrlEncode(JSON.stringify(payload));
+}
+
+function decodeSwapPayload(token) {
+  try {
+    const obj = JSON.parse(b64UrlDecode(token));
+    if (!obj || obj.v !== 1) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(obj.date || "")) return null;
+    if (!/^\d{2}:\d{2}$/.test(obj.start || "") || !/^\d{2}:\d{2}$/.test(obj.end || "")) return null;
+    const color = typeof obj.color === "string" && /^#[0-9a-fA-F]{6}$/.test(obj.color) ? obj.color : "";
+    return {
+      date: obj.date,
+      start: obj.start,
+      end: obj.end,
+      overnight: !!obj.overnight || timeToMin(obj.end) <= timeToMin(obj.start),
+      label: (obj.label || "Shift").toString().slice(0, 40),
+      color,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function swapShareUrl(shift, base) {
+  const root = base || (typeof location !== "undefined" ? location.origin + location.pathname : "https://ascillinois.github.io/shiftwise/");
+  const url = new URL(root, "https://ascillinois.github.io/shiftwise/");
+  url.searchParams.set("swap", encodeSwapPayload(shift));
+  url.hash = "swap";
+  return url.toString();
+}
+
+function swapShareText(shift, base) {
+  const when = `${formatDayLong(shift.date)} · ${formatRange(shift)}`;
+  return `Shift swap request\n${shift.label || "Shift"} — ${when}\n\nOpen this link in ShiftWise to add it to your calendar:\n${swapShareUrl(shift, base)}`;
+}
+
+function formatClockRange(a, b) {
+  const sameDay = toISODate(a) === toISODate(b);
+  const leftOpts = sameDay
+    ? { weekday: "short", hour: "numeric", minute: "2-digit" }
+    : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  const rightOpts = sameDay
+    ? { hour: "numeric", minute: "2-digit" }
+    : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  return `${a.toLocaleString(undefined, leftOpts)} – ${b.toLocaleString(undefined, rightOpts)}`;
+}
+
+
 
 function defaultData() {
-  return { version: 1, settings: {}, shifts: [] };
+  return { version: 1, settings: {}, shifts: [], swapLog: [] };
 }
 
 function load() {
@@ -257,7 +459,7 @@ function load() {
     if (!raw) return defaultData();
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.shifts)) return defaultData();
-    return { version: 1, settings: data.settings || {}, shifts: data.shifts };
+    return { version: 1, settings: data.settings || {}, shifts: data.shifts, swapLog: Array.isArray(data.swapLog) ? data.swapLog : [] };
   } catch {
     return defaultData();
   }
@@ -297,7 +499,11 @@ const todayIso = toISODate(new Date());
 function render() {
   renderCalendar();
   renderUpcoming();
-  if (isBrowser) renderPay();
+  if (isBrowser) {
+    renderPay();
+    renderEnergy();
+    renderSwap();
+  }
 }
 
 function monthCells(year, month) {
@@ -505,6 +711,8 @@ function saveShiftFromForm(e) {
   e.preventDefault();
   const form = $("#shift-form");
   const id = form.id.value || uid();
+  const idx = data.shifts.findIndex((s) => s.id === id);
+  const prev = idx >= 0 ? data.shifts[idx] : null;
   const shift = {
     id,
     date: form.date.value,
@@ -513,8 +721,9 @@ function saveShiftFromForm(e) {
     overnight: form.overnight.checked || timeToMin(form.end.value) <= timeToMin(form.start.value),
     label: (form.label.value || "Shift").trim(),
     color: form.color.value || COLORS[0],
+    source: prev && prev.source,
+    offered: !!(prev && prev.offered),
   };
-  const idx = data.shifts.findIndex((s) => s.id === id);
   if (idx >= 0) data.shifts[idx] = shift;
   else data.shifts.push(shift);
   save(data);
@@ -716,6 +925,7 @@ function importBackup(file) {
       data = {
         version: 1,
         settings: obj.settings && typeof obj.settings === "object" ? obj.settings : {},
+        swapLog: Array.isArray(obj.swapLog) ? obj.swapLog : [],
         shifts: obj.shifts.map((s) => ({
           id: s.id || uid(),
           date: s.date,
@@ -725,6 +935,7 @@ function importBackup(file) {
           label: (s.label || "Shift").toString().slice(0, 40),
           color: COLORS.includes(s.color) || /^#[0-9a-fA-F]{6}$/.test(s.color || "") ? s.color : COLORS[0],
           source: s.source,
+          offered: !!s.offered,
         })),
       };
       save(data);
@@ -860,6 +1071,339 @@ function renderPay() {
   }
 }
 
+/* ---------- energy planner ---------- */
+let energyFormReady = false;
+
+function fillEnergyForm() {
+  const form = $("#energy-form");
+  if (!form) return;
+  const s = data.settings || {};
+  form.sleepTargetHours.value = s.sleepTargetHours != null && s.sleepTargetHours !== "" ? s.sleepTargetHours : 7.5;
+  form.commuteMinutes.value = s.commuteMinutes != null && s.commuteMinutes !== "" ? s.commuteMinutes : 0;
+  energyFormReady = true;
+}
+
+function saveEnergySettingsFromForm() {
+  const form = $("#energy-form");
+  if (!form || !energyFormReady) return;
+  data.settings = data.settings || {};
+  data.settings.sleepTargetHours = Number(form.sleepTargetHours.value) || 7.5;
+  data.settings.commuteMinutes = Math.max(0, Number(form.commuteMinutes.value) || 0);
+  save(data);
+  renderEnergy();
+}
+
+function renderEnergy() {
+  const form = $("#energy-form");
+  if (!form) return;
+  if (!energyFormReady) fillEnergyForm();
+  const banner = $("#energy-preview-banner");
+  if (banner) banner.hidden = isPro();
+  const wrap = $("#energy-plans");
+  wrap.replaceChildren();
+  const upcoming = upcomingShifts().filter((s) => s.date >= todayIso).slice(0, 14);
+  if (!upcoming.length) {
+    const empty = document.createElement("p");
+    empty.className = "pay-empty";
+    empty.textContent = "No upcoming shifts. Add some on the calendar to get a plan.";
+    wrap.append(empty);
+    return;
+  }
+  for (const shift of upcoming) {
+    const plan = buildEnergyPlan(shift, findPreviousShift(data.shifts, shift), data.settings);
+    const card = document.createElement("article");
+    card.className = "energy-card";
+    const h = document.createElement("h3");
+    const kindLabel = plan.kind === "night" ? "Night" : plan.kind === "swing" ? "Swing" : "Day";
+    h.textContent = `${shift.label || kindLabel} · ${formatDayLong(shift.date)}`;
+    const meta = document.createElement("p");
+    meta.className = "shift-meta";
+    meta.textContent = `${formatRange(shift)} · ${formatDuration(durationMinutes(shift))}`;
+    const dl = document.createElement("dl");
+    const addRow = (label, value) => {
+      const row = document.createElement("div");
+      row.className = "row-item";
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      row.append(dt, dd);
+      dl.append(row);
+    };
+    addRow("Sleep", formatClockRange(plan.sleepStart, plan.sleepEnd));
+    if (plan.nap && plan.nap.start && plan.nap.end) {
+      addRow("Nap", `${formatClockRange(plan.nap.start, plan.nap.end)}${plan.nap.note ? ` · ${plan.nap.note}` : ""}`);
+    }
+    const caffNote = plan.kind === "night" ? " (before sleep after the shift)" : " (6 hours before bed)";
+    addRow("Caffeine cutoff", `${plan.caffeineCutoff.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}${caffNote}`);
+    addRow("Light", plan.light);
+    card.append(h, meta, dl);
+    if (plan.advice) {
+      const tip = document.createElement("p");
+      tip.className = "advice";
+      tip.textContent = plan.advice;
+      card.append(tip);
+    }
+    wrap.append(card);
+  }
+}
+
+/* ---------- shift swap ---------- */
+let incomingSwap = null;
+
+function captureIncomingSwap() {
+  if (typeof location === "undefined") return null;
+  const fromQuery = new URLSearchParams(location.search).get("swap");
+  const hash = location.hash.slice(1);
+  const fromHash = hash.startsWith("swap=") ? hash.slice(5) : null;
+  const token = fromQuery || fromHash;
+  const parsed = token ? decodeSwapPayload(token) : null;
+  if (parsed && fromHash && !fromQuery) {
+    const params = new URLSearchParams(location.search);
+    params.set("swap", fromHash);
+    history.replaceState(null, "", location.pathname + "?" + params.toString() + "#swap");
+  }
+  return parsed;
+}
+
+function clearIncomingSwapUrl() {
+  const params = new URLSearchParams(location.search);
+  params.delete("swap");
+  const q = params.toString();
+  history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + "#swap");
+}
+
+function appendSwapLog(entry) {
+  data.swapLog = data.swapLog || [];
+  data.swapLog.unshift({ id: uid(), at: new Date().toISOString(), ...entry });
+  if (data.swapLog.length > 50) data.swapLog.length = 50;
+}
+
+function copyText(text) {
+  const ok = () => toast("Copied");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text));
+  } else fallbackCopy(text);
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+    toast("Copied");
+  } catch {
+    toast("Could not copy");
+  }
+  ta.remove();
+}
+
+function sameShiftSlot(a, b) {
+  return a.date === b.date && a.start === b.start && a.end === b.end;
+}
+
+function acceptIncomingSwap() {
+  if (!incomingSwap) return;
+  if (data.shifts.some((s) => sameShiftSlot(s, incomingSwap))) {
+    toast("That shift is already on your calendar");
+    return;
+  }
+  const shift = {
+    id: uid(),
+    date: incomingSwap.date,
+    start: incomingSwap.start,
+    end: incomingSwap.end,
+    overnight: !!incomingSwap.overnight,
+    label: incomingSwap.label || "Shift",
+    color: incomingSwap.color || COLORS[1],
+    source: "swap",
+  };
+  data.shifts.push(shift);
+  appendSwapLog({
+    status: "accepted",
+    date: shift.date,
+    start: shift.start,
+    end: shift.end,
+    label: shift.label,
+    shiftId: shift.id,
+  });
+  save(data);
+  incomingSwap = null;
+  clearIncomingSwapUrl();
+  render();
+  toast("Shift added to your calendar");
+}
+
+function offerShiftById(id) {
+  const shift = data.shifts.find((s) => s.id === id);
+  if (!shift) return;
+  shift.offered = true;
+  appendSwapLog({
+    status: "offered",
+    date: shift.date,
+    start: shift.start,
+    end: shift.end,
+    label: shift.label || "Shift",
+    shiftId: shift.id,
+  });
+  save(data);
+  renderSwap();
+  copyText(swapShareText(shift));
+}
+
+function withdrawOffer(id) {
+  const shift = data.shifts.find((s) => s.id === id);
+  if (!shift) return;
+  shift.offered = false;
+  save(data);
+  renderSwap();
+  toast("Offer withdrawn");
+}
+
+function completeOffer(id) {
+  const shift = data.shifts.find((s) => s.id === id);
+  if (!shift) return;
+  shift.offered = false;
+  appendSwapLog({
+    status: "completed",
+    date: shift.date,
+    start: shift.start,
+    end: shift.end,
+    label: shift.label || "Shift",
+    shiftId: shift.id,
+  });
+  save(data);
+  renderSwap();
+  toast("Marked completed. If you gave the shift away, delete it from your calendar.");
+}
+
+function renderSwap() {
+  const list = $("#swap-shift-list");
+  if (!list) return;
+  const banner = $("#swap-preview-banner");
+  if (banner) banner.hidden = isPro();
+
+  const incoming = $("#swap-incoming");
+  incoming.replaceChildren();
+  if (incomingSwap) {
+    incoming.hidden = false;
+    const h = document.createElement("h3");
+    h.textContent = "Incoming swap offer";
+    const meta = document.createElement("p");
+    meta.className = "shift-meta";
+    meta.textContent = `${incomingSwap.label || "Shift"} · ${formatDayLong(incomingSwap.date)} · ${formatRange(incomingSwap)}`;
+    const actions = document.createElement("div");
+    actions.className = "form-actions";
+    const accept = document.createElement("button");
+    accept.type = "button";
+    accept.className = "primary";
+    accept.dataset.swapAct = "accept-incoming";
+    accept.textContent = "Accept into calendar";
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "ghost";
+    dismiss.dataset.swapAct = "dismiss-incoming";
+    dismiss.textContent = "Dismiss";
+    actions.append(accept, dismiss);
+    incoming.append(h, meta, actions);
+  } else {
+    incoming.hidden = true;
+  }
+
+  const upcoming = upcomingShifts();
+  const offeredPast = data.shifts.filter((s) => s.offered && !upcoming.some((u) => u.id === s.id));
+  const rows = [...offeredPast, ...upcoming];
+  list.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "pay-empty";
+    empty.textContent = "No shifts to offer. Add some on the calendar first.";
+    list.append(empty);
+  } else {
+    for (const shift of rows) {
+      const li = document.createElement("li");
+      li.className = "swap-item" + (shift.offered ? " is-offered" : "");
+      const title = document.createElement("div");
+      title.className = "title";
+      title.textContent = `${shift.label || "Shift"}${shift.offered ? " · Offered" : ""}`;
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = `${formatDayLong(shift.date)} · ${formatRange(shift)} · ${formatDuration(durationMinutes(shift))}`;
+      const actions = document.createElement("div");
+      actions.className = "swap-actions";
+      const addBtn = (label, act, cls) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = cls;
+        b.dataset.swapAct = act;
+        b.dataset.id = shift.id;
+        b.textContent = label;
+        actions.append(b);
+      };
+      if (!shift.offered) addBtn("Offer for swap", "offer", "primary");
+      else {
+        addBtn("Copy link", "copy-link", "primary");
+        addBtn("Copy text", "copy-text", "ghost");
+        addBtn("Mark completed", "complete", "ghost");
+        addBtn("Withdraw", "withdraw", "ghost");
+      }
+      li.append(title, sub, actions);
+      list.append(li);
+    }
+  }
+
+  const log = $("#swap-log");
+  log.replaceChildren();
+  const entries = data.swapLog || [];
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "pay-empty";
+    empty.textContent = "Offers, accepts, and completed swaps will show up here.";
+    log.append(empty);
+    return;
+  }
+  for (const entry of entries) {
+    const li = document.createElement("li");
+    li.className = "swap-log-item";
+    const status = entry.status === "accepted" ? "Accepted" : entry.status === "completed" ? "Completed" : "Offered";
+    const label = document.createElement("span");
+    label.textContent = `${status}: ${entry.label || "Shift"} · ${entry.date ? formatDayLong(entry.date) : ""} · ${entry.start && entry.end ? formatRange(entry) : ""}`.replace(/ · $/, "");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = entry.at
+      ? new Date(entry.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      : "";
+    li.append(label, when);
+    log.append(li);
+  }
+}
+
+function onSwapClick(e) {
+  const btn = e.target.closest("[data-swap-act]");
+  if (!btn) return;
+  const act = btn.dataset.swapAct;
+  const id = btn.dataset.id;
+  if (act === "accept-incoming") acceptIncomingSwap();
+  else if (act === "dismiss-incoming") {
+    incomingSwap = null;
+    clearIncomingSwapUrl();
+    renderSwap();
+  } else if (act === "offer") offerShiftById(id);
+  else if (act === "copy-link") {
+    const shift = data.shifts.find((s) => s.id === id);
+    if (shift) copyText(swapShareUrl(shift));
+  } else if (act === "copy-text") {
+    const shift = data.shifts.find((s) => s.id === id);
+    if (shift) copyText(swapShareText(shift));
+  } else if (act === "complete") completeOffer(id);
+  else if (act === "withdraw") withdrawOffer(id);
+}
+
 /* ---------- nav, menu, toast, sw ---------- */
 function showView(name) {
   const allowed = ["calendar", "energy", "pay", "swap", "pricing"];
@@ -876,6 +1420,8 @@ function showView(name) {
   const hash = "#" + name;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   if (name === "pay") renderPay();
+  if (name === "energy") renderEnergy();
+  if (name === "swap") renderSwap();
 }
 
 function openPricing() {
@@ -914,7 +1460,8 @@ function closeMenu() {
 
 function init() {
   $$(".nav-btn").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-  const startView = (location.hash || "#calendar").slice(1);
+  incomingSwap = captureIncomingSwap();
+  const startView = incomingSwap ? "swap" : (location.hash || "#calendar").slice(1);
   showView(["calendar", "energy", "pay", "swap", "pricing"].includes(startView) ? startView : "calendar");
 
   $("#btn-prev").addEventListener("click", () => {
@@ -1010,6 +1557,14 @@ function init() {
     renderPay();
   });
 
+  $("#energy-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveEnergySettingsFromForm();
+    toast("Energy settings saved");
+  });
+  $("#energy-form").addEventListener("change", saveEnergySettingsFromForm);
+  $("#view-swap").addEventListener("click", onSwapClick);
+
   $("#rotation-preset").addEventListener("change", syncRotationFields);
   $("#on-type").addEventListener("change", applyOnTypeDefaults);
   $("#rotation-form").addEventListener("input", updateRotationSummary);
@@ -1020,12 +1575,12 @@ function init() {
 
   if (new URLSearchParams(location.search).get("upgraded") === "1") {
     markPro();
-    toast("Thanks. The Pay tracker is unlocked.");
+    toast("Thanks. Pro is unlocked (Pay, Energy, and Swap).");
     const params = new URLSearchParams(location.search);
     params.delete("upgraded");
     const q = params.toString();
     history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
-    renderPay();
+    render();
   }
 
   if ("serviceWorker" in navigator) {
@@ -1052,5 +1607,13 @@ if (typeof module !== "undefined" && module.exports) {
     toISODate,
     parseISODate,
     defaultAnchorSunday,
+    shiftKind,
+    buildEnergyPlan,
+    findPreviousShift,
+    timeFromDate,
+    encodeSwapPayload,
+    decodeSwapPayload,
+    swapShareUrl,
+    swapShareText,
   };
 }

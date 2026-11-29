@@ -55,11 +55,36 @@
       </section>
 
       <section id="view-energy" class="view" hidden>
-        <div class="coming-soon">
-          <span class="badge-pro">Pro</span>
-          <h2>Energy plan</h2>
-          <p>Sleep, meal, and caffeine timing built around your shifts. Coming soon in Pro.</p>
-          <button type="button" class="primary" data-open-pricing>See plans</button>
+        <div class="energy-planner">
+          <div id="energy-preview-banner" class="pay-preview-banner" hidden>
+            <span class="badge-pro">Pro</span>
+            <p>Pro preview. You can use the planner now; payments are not live yet.</p>
+            <button type="button" class="ghost" data-open-pricing>See plans</button>
+          </div>
+          <header class="pay-head">
+            <span class="badge-pro">Pro</span>
+            <h2>Energy plan</h2>
+          </header>
+          <p class="lead">Sleep, caffeine, and light timing from your upcoming shifts.</p>
+          <details class="pay-settings" id="energy-settings">
+            <summary>Energy settings</summary>
+            <form id="energy-form">
+              <div class="row">
+                <label>Preferred sleep (hours)
+                  <input type="number" name="sleepTargetHours" min="4" max="12" step="0.5" value="7.5">
+                </label>
+                <label>Commute (minutes)
+                  <input type="number" name="commuteMinutes" min="0" max="180" step="5" value="0">
+                </label>
+              </div>
+              <p class="hint">Caffeine cutoff is about 6 hours before the planned sleep. Plans assume 45 minutes to get ready before you leave.</p>
+              <div class="form-actions">
+                <span class="spacer"></span>
+                <button type="submit" class="primary">Save settings</button>
+              </div>
+            </form>
+          </details>
+          <div id="energy-plans" class="energy-plans"></div>
         </div>
       </section>
 
@@ -150,18 +175,33 @@
       </section>
 
       <section id="view-swap" class="view" hidden>
-        <div class="coming-soon">
-          <span class="badge-pro">Pro</span>
-          <h2>Shift swap</h2>
-          <p>Offer and pick up shifts with coworkers. Coming soon in Team / Pro.</p>
-          <button type="button" class="primary" data-open-pricing>See plans</button>
+        <div class="swap-board">
+          <div id="swap-preview-banner" class="pay-preview-banner" hidden>
+            <span class="badge-pro">Pro</span>
+            <p>Pro preview. You can use swap now; payments are not live yet.</p>
+            <button type="button" class="ghost" data-open-pricing>See plans</button>
+          </div>
+          <header class="pay-head">
+            <span class="badge-pro">Pro</span>
+            <h2>Shift swap</h2>
+          </header>
+          <p class="lead">Offer a shift and share a link. Coworkers can open it in ShiftWise and add it to their calendar. Team sync is coming with the Team plan.</p>
+          <div id="swap-incoming" class="swap-incoming" hidden></div>
+          <section class="swap-section" aria-labelledby="swap-offers-heading">
+            <h3 id="swap-offers-heading">Your shifts</h3>
+            <ul id="swap-shift-list"></ul>
+          </section>
+          <section class="swap-section" aria-labelledby="swap-log-heading">
+            <h3 id="swap-log-heading">Swap log</h3>
+            <ul id="swap-log"></ul>
+          </section>
         </div>
       </section>
 
       <section id="view-pricing" class="view" hidden>
         <div class="pricing">
           <h2>Upgrade ShiftWise</h2>
-          <p class="lead">The calendar and rotations stay free. The pay tracker is available as a Pro preview until payments go live.</p>
+          <p class="lead">The calendar and rotations stay free. Energy, pay, and swap tools are available as a Pro preview until payments go live.</p>
 
           <article class="plan-card is-current">
             <h3>Free</h3>
@@ -179,8 +219,9 @@
             <p class="price">$4<span>/month</span> or $29<span>/year</span></p>
             <ul>
               <li>Everything in Free</li>
-              <li>Energy planner <em>coming soon</em></li>
+              <li>Energy planner</li>
               <li>Hours, OT &amp; pay tracker</li>
+              <li>Local shift swap</li>
               <li>Cloud backup <em>coming soon</em></li>
               <li>Reminders <em>coming soon</em></li>
             </ul>

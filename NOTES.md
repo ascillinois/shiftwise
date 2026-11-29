@@ -15,7 +15,7 @@ Built now:
   - Month calendar + upcoming-shifts list
   - Rotation generator (4 on / 4 off, 2 days / 2 nights / 4 off, 5 on / 2 off, 4 on / 3 off, or custom on/off counts) for N weeks
   - JSON export / import backup
-- **Section 3 — Hours & pay:** pay and overtime tracker (Pro preview). Energy and Swap tabs still show “Coming soon”
+- **Section 2 — Energy plan** and **Section 3 — Hours & pay** and **Section 4 — Shift swap** are built (Pro preview).
 
 ## File structure
 
@@ -23,7 +23,7 @@ Built now:
 /workspace/shift-app/
   index.html      # shell, dialogs, nav
   styles.css      # dark theme, mobile layout
-  app.js          # calendar, shifts, rotations, backup, pay tracker
+  app.js          # calendar, shifts, rotations, backup, pay, energy, swap
   manifest.json   # PWA manifest
   sw.js           # cache-first app-shell service worker
   icon.svg
@@ -77,16 +77,15 @@ Treat `data.shifts` as the source of truth. Helper rules already used in `app.js
 
 Suggested additions later (do not invent them in stored data until the feature ships):
 
-- **Section 2 (energy):** `settings.sleepTargetHours`, `settings.caffeineCutoffHoursBeforeStart`, and optional `energyPlans` keyed by `shift.id` or date.
+- **Section 2 (energy):** shipped. `settings.sleepTargetHours` (default 7.5) and `settings.commuteMinutes`. Plans are rule-based from upcoming shifts (sleep window, nap before nights, caffeine cutoff 6 hours before planned sleep, light tips, and day↔night transition advice).
 - **Section 3 (pay):** shipped. Hours come from each shift’s duration; overtime is weekly (default over 40h) with optional daily OT; night hours use the configured window (default 10pm–6am). Overnight shifts are attributed to their start date. Manual punch adjustments can come later.
-- **Section 4 (swap):** will need identities and a backend; until then, a local “offer this shift” flag could hang off `shift.id`.
+- **Section 4 (swap):** shipped local-first. `shift.offered` marks a swap offer; `swapLog` stores offered/accepted/completed entries. Share links use `?swap=` (base64url JSON) plus `#swap`. Team sync is still coming with the Team plan.
 
 ## Next steps
 
-1. **Section 2 — Energy plan:** given a shift (especially nights / quick turnarounds), suggest a sleep window, meal times, and a caffeine cutoff.
-2. **Section 4 — Shift swap:** start local/manual (share a shift summary); real coworker swapping needs accounts later.
-3. Monetization: pay tracker is a Pro preview until Stripe live links replace the test checkout.
-4. Optional quality upgrades: mid-week start preference, notifications, cloud sync. Stay small.
+1. Monetization: Pro features are in preview until Stripe live links replace the test checkout.
+2. Team plan: shared schedules and live coworker swap sync.
+3. Optional quality upgrades: mid-week start preference, notifications, cloud sync. Stay small.
 
 ## Limitations (step 1)
 
@@ -124,6 +123,6 @@ Sandbox catalog (test mode only):
 - Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
   - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
 
-After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks the Pay tracker (the tracker is also usable as a Pro preview without the flag). Service worker cache name is `shiftwise-v4`.
+After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. That sets the `shiftwise-pro` flag and unlocks Pro (Pay, Energy, and Swap). Those tools are also usable as a Pro preview without the flag. Service worker cache name is `shiftwise-v5`.
 
 Stripe Tax was not enabled on these test products or links. Add tax later if you collect sales tax, VAT, or GST.
