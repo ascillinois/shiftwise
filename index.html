@@ -365,9 +365,11 @@
       </label>
       <p class="hint" id="shift-duration"></p>
       <div class="chips" id="label-chips">
-        <button type="button" data-label="Day" data-color="#e8a54b" data-start="07:00" data-end="19:00">Day</button>
-        <button type="button" data-label="Night" data-color="#6b8cff" data-start="19:00" data-end="07:00">Night</button>
-        <button type="button" data-label="Swing" data-color="#5ecf9a" data-start="15:00" data-end="23:00">Swing</button>
+        <button type="button" data-label="Day" data-color="#e8a54b" data-start="07:00" data-end="19:00">Day (12h)</button>
+        <button type="button" data-label="Night" data-color="#6b8cff" data-start="19:00" data-end="07:00">Night (12h)</button>
+        <button type="button" data-label="Day" data-color="#e8a54b" data-start="07:00" data-end="15:00">8h Day</button>
+        <button type="button" data-label="Swing" data-color="#5ecf9a" data-start="15:00" data-end="23:00">8h Swing</button>
+        <button type="button" data-label="Grave" data-color="#6b8cff" data-start="23:00" data-end="07:00">8h Grave</button>
       </div>
       <label>Label
         <input type="text" name="label" maxlength="40" placeholder="Day, Night, Swing…">
@@ -393,6 +395,11 @@
         <button type="button" data-template="dupont">DuPont</button>
         <button type="button" data-template="pitman">Pitman 2-2-3</button>
         <button type="button" data-template="24-48">24/48</button>
+        <button type="button" data-template="8h-day">8h Day</button>
+        <button type="button" data-template="8h-swing">8h Swing</button>
+        <button type="button" data-template="8h-grave">8h Grave</button>
+        <button type="button" data-template="8h-rotate">8h rotating</button>
+        <button type="button" data-template="8h-custom">Custom 8-hour</button>
       </div>
       <label>Pattern
         <select name="preset" id="rotation-preset">
@@ -401,11 +408,33 @@
           <option value="dupont">DuPont (4-week)</option>
           <option value="pitman">Pitman 2-2-3</option>
           <option value="24-48">24 on / 48 off</option>
+          <option value="8h-day">8h Day, 5 on / 2 off (7a–3p)</option>
+          <option value="8h-swing">8h Swing, 5 on / 2 off (3p–11p)</option>
+          <option value="8h-grave">8h Grave, 5 on / 2 off (11p–7a)</option>
+          <option value="8h-rotate">8h rotating (Day → Swing → Grave)</option>
+          <option value="8h-custom">Custom 8-hour</option>
           <option value="5-2">5 on / 2 off</option>
           <option value="4-3">4 on / 3 off</option>
           <option value="custom">Custom on / off</option>
         </select>
       </label>
+      <p class="hint" id="rotation-preset-hint"></p>
+      <div id="custom-8h-fields" hidden>
+        <p class="field-label">Work days</p>
+        <div class="weekday-picks" id="weekday-picks">
+          <label class="check"><input type="checkbox" name="weekday" value="0"> Sun</label>
+          <label class="check"><input type="checkbox" name="weekday" value="1" checked> Mon</label>
+          <label class="check"><input type="checkbox" name="weekday" value="2" checked> Tue</label>
+          <label class="check"><input type="checkbox" name="weekday" value="3" checked> Wed</label>
+          <label class="check"><input type="checkbox" name="weekday" value="4" checked> Thu</label>
+          <label class="check"><input type="checkbox" name="weekday" value="5" checked> Fri</label>
+          <label class="check"><input type="checkbox" name="weekday" value="6"> Sat</label>
+        </div>
+        <label>Rotate times every (weeks; 0 = stay on one shift)
+          <input type="number" name="rotateEvery" min="0" max="12" value="0">
+        </label>
+        <p class="hint">Changing start sets end to 8 hours later; you can still edit end. Rotation moves both times forward 8 hours every N weeks (7a–3p → 3p–11p → 11p–7a if you started at 7:00 AM).</p>
+      </div>
       <div class="row" id="custom-counts" hidden>
         <label>Days on
           <input type="number" name="onDays" min="1" max="14" value="4">

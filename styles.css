@@ -593,3 +593,7 @@ label input, label select, label textarea {
 .paycheck-form .form-actions { margin-top: 8px; }
 #paycheck-result.is-warn { color: var(--danger); font-weight: 650; }
 #rotation-24-hint { margin-top: 8px; }
+
+.weekday-picks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; }
+.weekday-picks .check { margin: 4px 0; font-size: 0.88rem; }
+#rotation-preset-hint { margin: 0 0 8px; min-height: 0; }

@@ -25,6 +25,16 @@ const PRESETS = {
   },
   "pitman": { cycle: ["on", "on", "off", "off", "on", "on", "on", "off", "off", "on", "on", "off", "off", "off"] },
   "24-48": { cycle: ["on24", "off", "off"] },
+  "8h-day": { cycle: ["day8", "day8", "day8", "day8", "day8", "off", "off"] },
+  "8h-swing": { cycle: ["swing8", "swing8", "swing8", "swing8", "swing8", "off", "off"] },
+  "8h-grave": { cycle: ["grave8", "grave8", "grave8", "grave8", "grave8", "off", "off"] },
+  "8h-rotate": {
+    cycle: [
+      "day8", "day8", "day8", "day8", "day8", "off", "off",
+      "swing8", "swing8", "swing8", "swing8", "swing8", "off", "off",
+      "grave8", "grave8", "grave8", "grave8", "grave8", "off", "off",
+    ],
+  },
   "5-2": { cycle: ["on", "on", "on", "on", "on", "off", "off"] },
   "4-3": { cycle: ["on", "on", "on", "on", "off", "off", "off"] },
 };
@@ -768,6 +778,63 @@ function deleteCurrentShift() {
   toast("Shift deleted");
 }
 
+
+function addHoursToTime(hhmm, hours) {
+  const mins = ((timeToMin(hhmm) + Math.round(hours * 60)) % (24 * 60) + 24 * 60) % (24 * 60);
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+}
+
+function specFor8h(step) {
+  if (step === "day8") return { label: "Day", color: COLORS[0], start: "07:00", end: "15:00" };
+  if (step === "swing8") return { label: "Swing", color: COLORS[2], start: "15:00", end: "23:00" };
+  if (step === "grave8") return { label: "Grave", color: COLORS[1], start: "23:00", end: "07:00" };
+  return null;
+}
+
+function labelFor8hTimes(start, end) {
+  if (start === "07:00" && end === "15:00") return "Day";
+  if (start === "15:00" && end === "23:00") return "Swing";
+  if (start === "23:00" && end === "07:00") return "Grave";
+  return "Shift";
+}
+
+function colorFor8hLabel(label) {
+  if (label === "Swing") return COLORS[2];
+  if (label === "Grave" || label === "Night") return COLORS[1];
+  return COLORS[0];
+}
+
+function buildCustom8hShifts(opts) {
+  const selected = (opts.weekdays && opts.weekdays.length ? opts.weekdays : []).map(Number);
+  const weekdaySet = new Set(selected);
+  const rotateEvery = Math.max(0, Number(opts.rotateEvery) || 0);
+  const baseStart = opts.onStart || "07:00";
+  const baseEnd = opts.onEnd || addHoursToTime(baseStart, 8);
+  const start = parseISODate(opts.startDate);
+  const end = new Date(start);
+  end.setDate(end.getDate() + opts.weeks * 7);
+  const created = [];
+  for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+    if (!weekdaySet.has(d.getDay())) continue;
+    const weekIndex = Math.floor(Math.round((d - start) / 86400000) / 7);
+    const rot = rotateEvery > 0 ? Math.floor(weekIndex / rotateEvery) % 3 : 0;
+    const startT = addHoursToTime(baseStart, rot * 8);
+    const endT = addHoursToTime(baseEnd, rot * 8);
+    const label = rot ? labelFor8hTimes(startT, endT) : (opts.onLabel || labelFor8hTimes(startT, endT));
+    created.push({
+      id: uid(),
+      date: toISODate(d),
+      start: startT,
+      end: endT,
+      overnight: timeToMin(endT) <= timeToMin(startT),
+      label,
+      color: colorFor8hLabel(label),
+      source: "rotation",
+    });
+  }
+  return created;
+}
+
 /* ---------- rotations ---------- */
 function rotationCycle(preset, onDays, offDays) {
   if (preset === "custom") {
@@ -777,6 +844,7 @@ function rotationCycle(preset, onDays, offDays) {
 }
 
 function buildRotationShifts(opts) {
+  if (opts.preset === "8h-custom") return buildCustom8hShifts(opts);
   const cycle = rotationCycle(opts.preset, opts.onDays, opts.offDays);
   const start = parseISODate(opts.startDate);
   const end = new Date(start);
@@ -795,6 +863,13 @@ function buildRotationShifts(opts) {
       startT = opts.onStart;
       endT = opts.onStart;
       overnight = true;
+    } else if (specFor8h(step)) {
+      const spec = specFor8h(step);
+      label = spec.label;
+      color = spec.color;
+      startT = spec.start;
+      endT = spec.end;
+      overnight = timeToMin(endT) <= timeToMin(startT);
     } else if (step === "day" || (step === "on" && opts.onType === "day")) {
       label = dual || step === "day" ? "Day" : opts.onLabel || "Day";
       color = COLORS[0];
@@ -852,24 +927,32 @@ function readRotationForm() {
     nightStart: form.nightStart.value,
     nightEnd: form.nightEnd.value,
     overwrite: form.overwrite.checked,
+    weekdays: $$("#weekday-picks input[name='weekday']:checked").map((el) => Number(el.value)),
+    rotateEvery: Math.max(0, Number(form.rotateEvery && form.rotateEvery.value) || 0),
   };
 }
 
 function syncRotationFields() {
   const preset = $("#rotation-preset").value;
   const dual = preset === "2-2-4" || preset === "dupont";
+  const fixed8 = preset === "8h-day" || preset === "8h-swing" || preset === "8h-grave" || preset === "8h-rotate";
+  const custom8 = preset === "8h-custom";
   $("#custom-counts").hidden = preset !== "custom";
   $("#dual-shift-fields").hidden = !dual;
-  $("#single-shift-fields").hidden = dual;
-  let hint = $("#rotation-24-hint");
-  if (!hint) {
-    hint = document.createElement("p");
-    hint.id = "rotation-24-hint";
-    hint.className = "hint";
-    $("#single-shift-fields").append(hint);
+  $("#custom-8h-fields").hidden = !custom8;
+  $("#single-shift-fields").hidden = dual || fixed8;
+  const typeWrap = $("#on-type") && $("#on-type").closest("label");
+  if (typeWrap) typeWrap.hidden = custom8;
+  const hint = $("#rotation-preset-hint");
+  if (hint) {
+    if (preset === "24-48") hint.textContent = "Each on-day is a 24-hour shift, ending the next day at the same start time.";
+    else if (preset === "8h-day") hint.textContent = "Fixed 8-hour Day, 7:00 AM–3:00 PM, 5 on / 2 off from the start date.";
+    else if (preset === "8h-swing") hint.textContent = "Fixed 8-hour Swing, 3:00 PM–11:00 PM, 5 on / 2 off from the start date.";
+    else if (preset === "8h-grave") hint.textContent = "Fixed 8-hour Grave, 11:00 PM–7:00 AM, 5 on / 2 off from the start date.";
+    else if (preset === "8h-rotate") hint.textContent = "8-hour rotation: 5 on / 2 off, changing every week from Day (7a–3p) to Swing (3p–11p) to Grave (11p–7a).";
+    else if (custom8) hint.textContent = "Pick the weekdays you work. End time fills in 8 hours after start and stays editable.";
+    else hint.textContent = "";
   }
-  hint.hidden = preset !== "24-48";
-  hint.textContent = preset === "24-48" ? "Each on-day is a 24-hour shift, ending the next day at the same start time." : "";
   if (preset === "24-48") {
     const form = $("#rotation-form");
     form.onEnd.value = form.onStart.value || "07:00";
@@ -1776,6 +1859,19 @@ function applyRotationTemplate(preset) {
     form.onStart.value = form.onStart.value || "07:00";
     form.onEnd.value = form.onStart.value;
     if (!form.onLabel.value || form.onLabel.value === "Day" || form.onLabel.value === "Night") form.onLabel.value = "24h";
+  } else if (preset === "8h-day" || preset === "8h-custom") {
+    form.onType.value = "day";
+    form.onStart.value = "07:00";
+    form.onEnd.value = "15:00";
+    form.onLabel.value = "Day";
+  } else if (preset === "8h-swing") {
+    form.onStart.value = "15:00";
+    form.onEnd.value = "23:00";
+    form.onLabel.value = "Swing";
+  } else if (preset === "8h-grave") {
+    form.onStart.value = "23:00";
+    form.onEnd.value = "07:00";
+    form.onLabel.value = "Grave";
   } else if (form.onLabel.value === "24h") {
     form.onType.value = "day";
     applyOnTypeDefaults();
@@ -1976,9 +2072,12 @@ function init() {
 
   $("#rotation-preset").addEventListener("change", syncRotationFields);
   $("#on-type").addEventListener("change", applyOnTypeDefaults);
-  $("#rotation-form").addEventListener("input", () => {
+  $("#rotation-form").addEventListener("input", (e) => {
     const form = $("#rotation-form");
     if (form.preset.value === "24-48") form.onEnd.value = form.onStart.value;
+    else if (form.preset.value === "8h-custom" && e.target && e.target.name === "onStart" && form.onStart.value) {
+      form.onEnd.value = addHoursToTime(form.onStart.value, 8);
+    }
     updateRotationSummary();
   });
   $("#rotation-form").addEventListener("submit", generateRotation);
@@ -2033,6 +2132,8 @@ if (typeof module !== "undefined" && module.exports) {
     swapShareText,
     PRESETS,
     buildRotationShifts,
+    buildCustom8hShifts,
+    addHoursToTime,
     rotationCycle,
     shiftsToCsv,
     payPeriodsToCsv,
