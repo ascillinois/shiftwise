@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ShiftWise">
+  <rect width="512" height="512" rx="112" fill="#161310"/>
+  <defs>
+    <mask id="crescent">
+      <circle cx="250" cy="268" r="148" fill="#fff"/>
+      <circle cx="312" cy="214" r="120" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="250" cy="268" r="148" fill="#e8a54b" mask="url(#crescent)"/>
+  <circle cx="352" cy="168" r="28" fill="#6b8cff"/>
+</svg>

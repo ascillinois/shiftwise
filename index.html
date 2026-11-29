@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12100e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ShiftWise">
+  <meta name="description" content="Shift calendar and rotation tracker for shift workers.">
+  <title>ShiftWise</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="icon.svg" alt="" class="brand-mark" width="28" height="28">
+        <h1>ShiftWise</h1>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="btn-add" aria-label="Add shift">+</button>
+        <button type="button" class="icon-btn" id="btn-menu" aria-label="More actions" aria-haspopup="true" aria-expanded="false" aria-controls="menu">⋯</button>
+      </div>
+      <div id="menu" class="menu" hidden role="menu">
+        <button type="button" role="menuitem" id="menu-rotation">Generate rotation</button>
+        <button type="button" role="menuitem" id="menu-export">Export backup</button>
+        <button type="button" role="menuitem" id="menu-import">Import backup</button>
+        <button type="button" role="menuitem" id="menu-upgrade">Upgrade to Pro</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="view-calendar" class="view">
+        <div class="month-bar">
+          <button type="button" class="icon-btn" id="btn-prev" aria-label="Previous month">‹</button>
+          <h2 id="month-label"></h2>
+          <button type="button" class="icon-btn" id="btn-next" aria-label="Next month">›</button>
+        </div>
+        <div class="month-tools">
+          <button type="button" class="text-btn" id="btn-today">Today</button>
+        </div>
+        <div class="dow" aria-hidden="true">
+          <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+        </div>
+        <div id="calendar" class="calendar" role="grid" aria-labelledby="month-label"></div>
+        <section class="upcoming" aria-labelledby="upcoming-heading">
+          <h3 id="upcoming-heading">Upcoming shifts</h3>
+          <ul id="upcoming-list"></ul>
+        </section>
+      </section>
+
+      <section id="view-energy" class="view" hidden>
+        <div class="coming-soon">
+          <span class="badge-pro">Pro</span>
+          <h2>Energy plan</h2>
+          <p>Sleep, meal, and caffeine timing built around your shifts. Coming soon in Pro.</p>
+          <button type="button" class="primary" data-open-pricing>See plans</button>
+        </div>
+      </section>
+
+      <section id="view-pay" class="view" hidden>
+        <div class="coming-soon">
+          <span class="badge-pro">Pro</span>
+          <h2>Hours &amp; pay</h2>
+          <p>Hours, overtime, and pay tracking from your calendar. Coming soon in Pro.</p>
+          <button type="button" class="primary" data-open-pricing>See plans</button>
+        </div>
+      </section>
+
+      <section id="view-swap" class="view" hidden>
+        <div class="coming-soon">
+          <span class="badge-pro">Pro</span>
+          <h2>Shift swap</h2>
+          <p>Offer and pick up shifts with coworkers. Coming soon in Team / Pro.</p>
+          <button type="button" class="primary" data-open-pricing>See plans</button>
+        </div>
+      </section>
+
+      <section id="view-pricing" class="view" hidden>
+        <div class="pricing">
+          <h2>Upgrade ShiftWise</h2>
+          <p class="lead">The calendar and rotations stay free. Pro features are marked coming soon until they ship, and payments are not live yet.</p>
+
+          <article class="plan-card is-current">
+            <h3>Free</h3>
+            <p class="price">$0</p>
+            <ul>
+              <li>Shift calendar</li>
+              <li>Rotation generator</li>
+              <li>Local JSON backup</li>
+            </ul>
+            <p class="plan-note">You're on Free</p>
+          </article>
+
+          <article class="plan-card is-featured">
+            <h3>Pro</h3>
+            <p class="price">$4<span>/month</span> or $29<span>/year</span></p>
+            <ul>
+              <li>Everything in Free</li>
+              <li>Energy planner <em>coming soon</em></li>
+              <li>Hours, OT &amp; pay tracker <em>coming soon</em></li>
+              <li>Cloud backup <em>coming soon</em></li>
+              <li>Reminders <em>coming soon</em></li>
+            </ul>
+            <div class="plan-actions">
+              <button type="button" class="primary" data-plan="proMonthly">Upgrade — $4/mo</button>
+              <button type="button" class="ghost" data-plan="proYearly">Upgrade — $29/yr</button>
+            </div>
+          </article>
+
+          <article class="plan-card">
+            <h3>Lifetime</h3>
+            <p class="price">$12 <span>one-time</span></p>
+            <ul>
+              <li>All Pro features, pay once</li>
+            </ul>
+            <button type="button" class="primary wide" data-plan="lifetime">Get Lifetime — $12</button>
+          </article>
+
+          <article class="plan-card is-soon">
+            <h3>Team</h3>
+            <p class="price">$3<span>/worker/month</span></p>
+            <ul>
+              <li>Shared schedules and shift swapping</li>
+            </ul>
+            <p class="plan-note">Coming soon</p>
+          </article>
+
+          <p id="pay-soon" class="pay-soon" hidden role="status">Payments launching soon</p>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <button type="button" class="nav-btn is-active" data-view="calendar" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Calendar</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="energy">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span>Energy <span class="badge-pro">Pro</span></span>
+      </button>
+      <button type="button" class="nav-btn" data-view="pay">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v10M9.5 9.2c.6-1 2.8-1.3 3.4 0 .5 1.1-.4 1.8-1.9 2.2s-2.4 1.2-1.8 2.4c.7 1.3 3 1 3.6-.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Pay <span class="badge-pro">Pro</span></span>
+      </button>
+      <button type="button" class="nav-btn" data-view="swap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 7v4M6 17v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Swap <span class="badge-pro">Pro</span></span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog id="day-sheet" class="sheet">
+    <form method="dialog" class="sheet-head">
+      <h2 id="day-sheet-title"></h2>
+      <button type="submit" class="icon-btn" aria-label="Close">×</button>
+    </form>
+    <ul id="day-sheet-list"></ul>
+    <button type="button" class="primary wide" id="btn-add-on-day">Add shift this day</button>
+  </dialog>
+
+  <dialog id="shift-dialog">
+    <form id="shift-form">
+      <h2 id="shift-dialog-title">Add shift</h2>
+      <input type="hidden" name="id">
+      <label>Date
+        <input type="date" name="date" required>
+      </label>
+      <div class="row">
+        <label>Start
+          <input type="time" name="start" required value="07:00">
+        </label>
+        <label>End
+          <input type="time" name="end" required value="19:00">
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" name="overnight">
+        Overnight (ends the next day)
+      </label>
+      <p class="hint" id="shift-duration"></p>
+      <div class="chips" id="label-chips">
+        <button type="button" data-label="Day" data-color="#e8a54b" data-start="07:00" data-end="19:00">Day</button>
+        <button type="button" data-label="Night" data-color="#6b8cff" data-start="19:00" data-end="07:00">Night</button>
+        <button type="button" data-label="Swing" data-color="#5ecf9a" data-start="15:00" data-end="23:00">Swing</button>
+      </div>
+      <label>Label
+        <input type="text" name="label" maxlength="40" placeholder="Day, Night, Swing…">
+      </label>
+      <p class="field-label">Color</p>
+      <div class="color-picks" id="color-picks"></div>
+      <input type="hidden" name="color" value="#e8a54b">
+      <div class="form-actions">
+        <button type="button" class="danger" id="btn-delete" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="btn-shift-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rotation-dialog">
+    <form id="rotation-form">
+      <h2>Generate rotation</h2>
+      <label>Pattern
+        <select name="preset" id="rotation-preset">
+          <option value="4-4">4 on / 4 off</option>
+          <option value="2-2-4">2 days / 2 nights / 4 off</option>
+          <option value="5-2">5 on / 2 off</option>
+          <option value="4-3">4 on / 3 off</option>
+          <option value="custom">Custom on / off</option>
+        </select>
+      </label>
+      <div class="row" id="custom-counts" hidden>
+        <label>Days on
+          <input type="number" name="onDays" min="1" max="14" value="4">
+        </label>
+        <label>Days off
+          <input type="number" name="offDays" min="1" max="14" value="4">
+        </label>
+      </div>
+      <div class="row">
+        <label>Start date
+          <input type="date" name="startDate" required>
+        </label>
+        <label>Weeks
+          <input type="number" name="weeks" min="1" max="52" value="8" required>
+        </label>
+      </div>
+      <div id="single-shift-fields">
+        <label>On-shift type
+          <select name="onType" id="on-type">
+            <option value="day">Day</option>
+            <option value="night">Night</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>Start
+            <input type="time" name="onStart" value="07:00" required>
+          </label>
+          <label>End
+            <input type="time" name="onEnd" value="19:00" required>
+          </label>
+        </div>
+        <label>Label
+          <input type="text" name="onLabel" maxlength="40" value="Day">
+        </label>
+      </div>
+      <div id="dual-shift-fields" hidden>
+        <p class="field-label">Day shifts</p>
+        <div class="row">
+          <label>Start
+            <input type="time" name="dayStart" value="07:00">
+          </label>
+          <label>End
+            <input type="time" name="dayEnd" value="19:00">
+          </label>
+        </div>
+        <p class="field-label">Night shifts</p>
+        <div class="row">
+          <label>Start
+            <input type="time" name="nightStart" value="19:00">
+          </label>
+          <label>End
+            <input type="time" name="nightEnd" value="07:00">
+          </label>
+        </div>
+      </div>
+      <label class="check">
+        <input type="checkbox" name="overwrite">
+        Overwrite existing shifts in this date range
+      </label>
+      <p class="hint" id="rotation-summary"></p>
+      <div class="form-actions">
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="btn-rotation-cancel">Cancel</button>
+        <button type="submit" class="primary">Fill calendar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
