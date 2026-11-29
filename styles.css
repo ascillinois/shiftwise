@@ -426,3 +426,10 @@ label input, label select, label textarea {
   font-weight: 650;
   margin: 4px 0 0;
 }
+
+.stripe-note {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 8px 0 0;
+}

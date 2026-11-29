@@ -1,9 +1,9 @@
 /* ShiftWise v1 — calendar & rotations. Data lives in localStorage. */
-/* Payments are not live. When Stripe Payment Links are ready, paste them into PAYMENT_LINKS (see NOTES.md). */
+/* TEST-mode Stripe Payment Links (ShiftWise sandbox). Swap to live links after account activation. See NOTES.md. */
 const PAYMENT_LINKS = {
-  proMonthly: "", // Stripe Payment Link for Pro $4/month
-  proYearly: "", // Stripe Payment Link for Pro $29/year
-  lifetime: "", // Stripe Payment Link for Lifetime $12 one-time
+  proMonthly: "https://buy.stripe.com/test_5kQdR9g68693gZR8il4ko00", // Pro $4/month (TEST)
+  proYearly: "https://buy.stripe.com/test_4gMbJ1bPSeFzaBtaqt4ko01", // Pro $29/year (TEST)
+  lifetime: "https://buy.stripe.com/test_5kQbJ14nq7d76ldcyB4ko02", // Lifetime $12 (TEST)
 };
 const STORAGE_KEY = "shiftwise-data-v1";
 const COLORS = ["#e8a54b", "#6b8cff", "#5ecf9a", "#e07070", "#c48b6a", "#c989e5"];
@@ -711,6 +711,10 @@ function init() {
   $("#btn-rotation-cancel").addEventListener("click", () => $("#rotation-dialog").close());
 
   render();
+
+  if (new URLSearchParams(location.search).get("upgraded") === "1") {
+    toast("Thanks. Pro features are still being built, so nothing new is unlocked yet.");
+  }
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {

@@ -99,21 +99,28 @@ Suggested additions later (do not invent them in stored data until the feature s
 
 The live site is meant to be served from GitHub Pages at `/shiftwise/` (for example `https://ascillinois.github.io/shiftwise/`). Asset links, the web manifest `start_url` / `scope`, and the service worker are all relative (`./`) so they work both at that path and when the folder is served from `/` locally. A `.nojekyll` file is included so Pages does not process the site as a Jekyll project.
 
-## Payments (not live yet)
+## Payments (TEST mode)
 
-Upgrade buttons must not charge until Stripe is wired up. They currently show **Payments launching soon**.
-
-When ready, create Stripe Payment Links and paste the URLs here in `app.js` (`PAYMENT_LINKS` at the top of the file):
+Checkout buttons in `app.js` (`PAYMENT_LINKS`) open Stripe Payment Links in a new tab. These links are **TEST mode** on the ShiftWise sandbox account (`acct_1Uh4H7DIiKnlPqPD`). They will not take real payments. After the Stripe account is activated, create live Payment Links and replace the test URLs below.
 
 ```js
 const PAYMENT_LINKS = {
-  proMonthly: "", // Stripe Payment Link for Pro $4/month
-  proYearly: "",  // Stripe Payment Link for Pro $29/year
-  lifetime: "",   // Stripe Payment Link for Lifetime $12 one-time
+  proMonthly: "https://buy.stripe.com/test_5kQdR9g68693gZR8il4ko00", // $4/month
+  proYearly: "https://buy.stripe.com/test_4gMbJ1bPSeFzaBtaqt4ko01",  // $29/year
+  lifetime: "https://buy.stripe.com/test_5kQbJ14nq7d76ldcyB4ko02",  // $12 one-time
 };
 ```
 
-- If a link is a non-empty `https://` URL, the matching Upgrade button opens it.
-- If a link is still `""`, the button shows the “Payments launching soon” message and does not charge.
-- Team ($3/worker/month) stays “Coming soon” until that product exists in Stripe.
-- Do not put secret Stripe keys in this frontend. Payment Links are enough for the first checkout.
+If a link is empty, the button still shows “Payments launching soon” and does not charge. Team ($3/worker/month) stays “Coming soon.” Do not put secret Stripe keys in this frontend.
+
+Sandbox catalog (test mode only):
+
+- Product **ShiftWise Pro** `prod_ViXKS9xZ6tvLlO`
+  - Monthly $4: `price_1Uh6FnDIiKnlPqPDlaBcjIpw` — Payment Link `plink_1Uh6FsDIiKnlPqPDsE7rPMW9`
+  - Yearly $29: `price_1Uh6FoDIiKnlPqPDw7hdzA7U` — Payment Link `plink_1Uh6FvDIiKnlPqPDIBzVgudc`
+- Product **ShiftWise Pro Lifetime** `prod_ViXKmCDmgpyxRS`
+  - One-time $12: `price_1Uh6FpDIiKnlPqPD2TqLgT6f` — Payment Link `plink_1Uh6FwDIiKnlPqPDnt3lwmQh`
+
+After checkout, Stripe redirects to `https://ascillinois.github.io/shiftwise/?upgraded=1`. Pro features are not built yet, so that return does not unlock anything.
+
+Stripe Tax was not enabled on these test products or links. Add tax later if you collect sales tax, VAT, or GST.
